@@ -1,4 +1,5 @@
 // App logic. Data comes from data/log.js (WEEKS, LOG, QZ) and data/tests.js (TESTS): the built-in subject.
+// ui.js holds the look and feel (springs, glass, sheets, gestures, drawn graphics).
 // Subjects uploaded in the app (a JSON file, see SUBJECTS.md) swap their own WEEKS/LOG/QZ/TESTS in.
 const CP_BASE={weeks:WEEKS,log:LOG,qz:QZ,tests:TESTS};
 {
@@ -97,7 +98,6 @@ function useSubject(s){
   if(!b){s=BASE;b=CP_BASE}
   sub=s;WEEKS=b.weeks;LOG=b.log;QZ=b.qz;TESTS=b.tests;
   const h=$("subjn");if(h)h.textContent=subjName();document.title=subjName()+" Study";
-  const tl=$("tablog");if(tl)tl.textContent=sub===BASE?"Mistakes Log":"Study log";
 }
 useSubject(sub);
 loadState();
@@ -109,27 +109,41 @@ function getQ(ref){
   return T.type==="mc"?{k:"mc",ref,src:T.title,w:q[0],t:esc(q[1]),o:q[2].map(esc),ex:esc(q[3])}
                       :{k:"tf",ref,src:T.title,w:q[0],t:esc(q[1]),s:q[2].map(s=>[esc(s[0]),s[1],s[2]?esc(s[2]):""])};
 }
-const conceptQs=c=>{const e=LOG.find(x=>x[1]===c);return(QZ[c]||[]).map(q=>({k:"mc",ref:null,concept:c,src:"Mistakes Log",w:e?e[0]:0,t:q[0],o:q[1],ex:`From your Mistakes Log card “${c}”.`}))};
+const conceptQs=c=>{const e=LOG.find(x=>x[1]===c);return(QZ[c]||[]).map(q=>({k:"mc",ref:null,concept:c,src:"Cards",w:e?e[0]:0,t:q[0],o:q[1],ex:`From your card “${c}”.`}))};
 const item=q=>({q,ord:shuf((q.k==="mc"?q.o:q.s).map((_,i)=>i)),a:q.k==="mc"?null:[],chk:false});
 const isOk=it=>it.q.k==="mc"?it.a===0:it.q.s.every((s,k)=>(!s[1])===it.a.includes(k));
 const answered=it=>it.chk;
 
-function qBody(it){
-  const q=it.q,c=it.chk;let opts;
-  if(q.k==="mc"){
-    opts=it.ord.map(o=>{let cl="";if(c){if(o===0)cl="right";else if(o===it.a)cl="wrong"}return`<button class="opt ${cl}" data-o="${o}" ${c?"disabled":""}><span class="t">${q.o[o]}</span></button>`}).join("");
-  }else{
-    opts=it.ord.map(k=>{const s=q.s[k],on=it.a.includes(k);let cl="",tag="",note="";
-      if(c){if(!s[1]&&on)cl="right";else if(!s[1])cl="miss";else if(on)cl="wrong";tag=`<span class="tf ${s[1]?"ist":"isf"}">${s[1]?"True":"False"}</span>`;if(!s[1])note=`<small>${s[2]}</small>`}
-      return`<button class="opt ${cl}" data-s="${k}" aria-pressed="${on}" ${c?"disabled":""}><span class="t">${s[0]}${note}</span>${tag}</button>`}).join("");
-  }
-  let fb="";
-  if(c){const ok=isOk(it);
-    if(q.k==="mc")fb=`<div class="fb ${ok?"":"no"}"><strong>${ok?"Correct.":"Not quite. Correct answer: "+q.o[0]}</strong>${q.ex}</div>`;
-    else{const nf=q.s.filter(s=>!s[1]).length;fb=`<div class="fb ${ok?"":"no"}"><strong>${ok?"All correct.":"Not all correct."}</strong>There ${nf===1?"was 1 false statement":"were "+nf+" false statements"}. Green = false and caught, dashed red = false and missed, solid red = true but flagged.</div>`}
-  }
-  return`<p class="qt" id="mq">${q.t}</p>${q.k==="tf"?`<p class="hint">Select every false statement, then press Check.</p>`:""}<div class="opts">${opts}</div>${fb}`;
+/* ---------- questions on screen (used by tests and by the quiz sheet) ---------- */
+const ic=UI.ic,wide=UI.wide;
+const lecName=w=>`Lecture ${w}${WEEKS[w]?` · ${WEEKS[w]}`:""}`;
+const lecTag=w=>`<div class="lec">${UI.emblem(w)}<span>${lecName(w)}</span></div>`;
+const tick='<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="draw" d="m5 12.800 4.600 4.600L19 7.200"/></svg>',cross='<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path class="draw" d="m6.500 6.500 11 11M17.500 6.500l-11 11"/></svg>';
+function qHTML(it,id=""){
+  const q=it.q,os=q.k==="mc"?it.ord.map((o,i)=>`<button class="opt" data-o="${o}"><span class="mk">${"ABCDEF"[i]}</span><span class="t">${q.o[o]}</span></button>`)
+    :it.ord.map((k,i)=>`<button class="opt" data-s="${k}" aria-pressed="${it.a.includes(k)}"><span class="mk">${it.a.includes(k)?cross:i+1}</span><span class="t">${q.s[k][0]}</span></button>`);
+  return`<h2 class="qt" ${id?`id="${id}"`:""}>${q.t}</h2>${q.k==="tf"?`<p class="hint">Tap every false statement, then Check.</p>`:""}<div class="opts">${os.join("")}</div>`;
 }
+// paint the outcome onto the options that are already on screen, so they can animate
+function reveal(root,it,live){
+  const q=it.q;
+  root.querySelectorAll(".opt").forEach(b=>{
+    b.disabled=true;const mk=b.querySelector(".mk");let cl="dim";
+    if(q.k==="mc"){const o=+b.dataset.o;if(o===0)cl="right";else if(o===it.a)cl="wrong"}
+    else{const k=+b.dataset.s,s=q.s[k],on=it.a.includes(k);cl=!s[1]?(on?"right":"miss"):on?"wrong":"";
+      if(!b.querySelector(".tf")){b.insertAdjacentHTML("beforeend",`<span class="tf ${s[1]?"ist":"isf"}">${s[1]?"True":"False"}</span>`);if(!s[1]&&s[2])b.querySelector(".t").insertAdjacentHTML("beforeend",`<small>${s[2]}</small>`)}}
+    if(cl)b.classList.add(cl);
+    if(cl==="right")mk.innerHTML=tick;else if(cl==="wrong"||cl==="miss")mk.innerHTML=cross;
+    if(live&&cl==="right")b.classList.add("pop");if(live&&cl==="wrong")b.classList.add("shake");
+  });
+}
+function fbHTML(it){
+  const q=it.q,ok=isOk(it);let t=q.ex||"";
+  if(q.k==="tf"){const nf=q.s.filter(s=>!s[1]).length;t=`There ${nf===1?"was 1 false statement":`were ${nf} false statements`}. The corrections are under each one.`}
+  return`<div class="${ok?"yes":"no"}"><strong>${ic(ok?"check":"x")}${ok?q.k==="tf"?"All correct":"Correct":q.k==="tf"?"Not all correct":"Not quite"}</strong>${t}</div>`;
+}
+// change something inside an element and let its height glide to the new size
+const grow=(el,fn)=>{const a=el.offsetHeight;fn();const b=el.offsetHeight;if(Math.abs(a-b)>3)UI.anim(el,[{height:a+"px",overflow:"hidden"},{height:b+"px",overflow:"hidden"}],{duration:480})};
 // record an answer in the shared log: wrong test questions go in, right ones come out
 function record(it){
   const r=it.q.ref;if(!r)return;
@@ -137,130 +151,298 @@ function record(it){
 }
 
 /* ---------- tabs ---------- */
-let tab=ld("cp-tab","log");
-const TABS=["log","tests","notes","stats"];
-function setTab(t){if(!TABS.includes(t))t="log";tab=t;sv("cp-tab",t);TABS.forEach(x=>$("tab"+x).setAttribute("aria-selected",t===x));$("tools").hidden=t!=="log";$("app").hidden=t!=="log";$("tapp").hidden=t!=="tests";$("napp").hidden=t!=="notes";$("sapp").hidden=t!=="stats";t==="log"?draw():t==="tests"?drawT():t==="notes"?drawN():drawS()}
-function sumLine(){$("whon").textContent=pname();const nk=L().filter(e=>known.includes(e[1])).length;$("sum").textContent=`${L().length-nk} to learn · ${nk} known · ${missed.length} missed questions`}
+const TABS=["home","log","tests","notes","stats"],TAB={home:["home","Today"],log:["cards","Cards"],tests:["tests","Tests"],notes:["notes","Notes"],stats:["stats","Stats"]};
+if(ld("cp-ui",1)!==2){sv("cp-ui",2);sv("cp-tab","home")}   // first start of 2.0 opens on Today
+let tab=ld("cp-tab","home"),dockTo=()=>{};
+const scr=t=>$("s-"+t),scroller=t=>scr(t).querySelector(".scroll");
+const drawTab=()=>tab==="home"?drawH():tab==="log"?draw():tab==="tests"?drawT():tab==="notes"?drawN():drawS();
+function setTab(t){
+  if(!TABS.includes(t))t="home";const from=tab,same=from===t&&!scr(t).hidden;tab=t;sv("cp-tab",t);
+  document.body.dataset.tab=t;TABS.forEach(x=>{$("tab"+x).setAttribute("aria-selected",t===x);scr(x).hidden=x!==t});
+  drawTab();dockTo(true);UI.mark();document.body.classList.toggle("scrolled",scroller(t).scrollTop>12);
+  if(!same){UI.enter(scr(t));const d=Math.sign(TABS.indexOf(t)-TABS.indexOf(from));if(d)UI.anim(scr(t),[{transform:`translateX(${d*34}px)`,opacity:0},{transform:"none",opacity:1}],{duration:460})}
+}
+const toLearn=()=>L().filter(e=>!known.includes(e[1]));
+const avatar=(name,id)=>{const c=UI.pal(UI.hash(id||name)%12);return`<span class="av" style="background:linear-gradient(150deg,${c[0]},${c[3]})">${esc([...String(name).trim()][0]||"?").toUpperCase()}</span>`};
+const subjW=id=>id===BASE?4:UI.hash(id)%12;   // the emblem a subject wears
+function sumLine(){
+  $("whon").textContent=pname();$("who").setAttribute("aria-label",`Profile: ${pname()}`);
+  const a=avatar(pname(),pid);if($("whoa").innerHTML!==a)$("whoa").innerHTML=a;
+  const w=UI.emblem(subjW(sub));if($("sube").dataset.s!==sub){$("sube").dataset.s=sub;$("sube").innerHTML=w}
+  const b=$("tablog").querySelector(".bdg");if(b){b.hidden=!missed.length;b.textContent=missed.length>99?"99+":missed.length;b.setAttribute("aria-label",`${missed.length} missed questions`)}
+}
 
-/* ---------- Mistakes Log ---------- */
-let view="learn",cur=null;
-function items(){
-  const t=$("q").value.trim().toLowerCase(),s=$("sort").value;
-  if(view==="tests"){
-    let es=missed.map((r,i)=>({r,q:getQ(r),i})).filter(x=>!t||strip([x.q.t,x.q.ex||"",(x.q.o||[]).join(" "),(x.q.s||[]).map(s=>s[0]+" "+s[2]).join(" "),x.q.src,WEEKS[x.q.w]].join(" ")).toLowerCase().includes(t));
+/* ---------- Today ---------- */
+const ymd=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+function streakN(){const days=new Set(alog.map(a=>a.d));let n=0;const d=new Date();if(!days.has(ymd(d)))d.setDate(d.getDate()-1);while(days.has(ymd(d))){n++;d.setDate(d.getDate()-1)}return n}   // today still counts as open until midnight
+function drawH(){
+  sumLine();
+  const M=mastery(),tot=M.reduce((a,x)=>a+x.tot,0),got=M.reduce((a,x)=>a+x.got,0),mis=missed.length,rest=Math.max(0,tot-got-mis),tl=toLearn().length,nD=drillN();
+  const live=run&&!run.done&&tinfo(run.id);
+  const cta=live?["resume","play",`Continue ${esc(run.title)}`,`${run.its.filter(answered).length} of ${run.its.length} answered`]:nD?["drill","bolt","Start the mistakes drill",`${nD} questions, built from what you don't know`]:TESTS[0]?["first","play",`Take the ${esc(TESTS[0].title)}`,`${TESTS[0].Q.length} questions to find your gaps`]:null;
+  const week=[];for(let i=6;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);const k=ymd(d);week.push({n:alog.filter(a=>a.d===k).length,l:d.toLocaleDateString("en-GB",{weekday:"short"}).slice(0,2),now:!i})}
+  const mx=Math.max(1,...week.map(x=>x.n)),st=streakN(),wt=week.reduce((a,x)=>a+x.n,0);
+  const deckN=tl||mis,c3=(tl?toLearn().map(e=>e[0]):missed.map(r=>getQ(r)?.w)).slice(-3);while(c3.length<3)c3.push(Object.keys(WEEKS)[c3.length]||c3.length);
+  $("home").innerHTML=`<div class="wrap"><header><p class="date">${new Date().toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long"})}</p><h1 class="lt" style="margin:0">Today</h1></header>
+  <section class="hero rise"><div class="parlw">${UI.parliament([[got,"on","mastered"],[rest,"mid","still open"],[mis,"off","missed"]])}<div class="pnum" data-n="${pct(got,tot)}" data-s="%">${pct(got,tot)}%</div></div>
+  <div><div class="leg"><span><i></i>${got} mastered</span><span><i class="mid"></i>${rest} open</span>${mis?`<span><i class="off"></i>${mis} missed</span>`:""}</div>${cta?`<button class="gbtn glass" id="h${cta[0]}" style="margin-top:${wide()?0:18}px"><i>${ic(cta[1])}</i><span><b>${cta[2]}</b><small>${cta[3]}</small></span></button>`:""}</div></section>
+  <section><h2 class="st">Lectures</h2><div class="car hs">${M.map((x,i)=>`<button class="tile press rise" style="--i:${i+2}" data-lw="${x.w}">${UI.emblem(x.w)}<span class="tl glass"><small>Lecture ${x.w}</small><b>${WEEKS[x.w]}</b><span class="pb" style="display:block"><i style="width:${pct(x.got,x.tot)}%;--i:${i}"></i></span></span></button>`).join("")}</div></section>
+  <section class="bento">
+  <button class="card press w2 rise" style="--i:4" data-go="stats"><div class="hd"><span>${wt?`${wt} answer${wt===1?"":"s"} this week`:"No answers this week yet"}</span>${st?`<span class="streak">${ic("flame")}${st} day${st===1?"":"s"}</span>`:""}</div><div class="week">${week.map((x,i)=>`<div class="${x.n?"":"z"}${x.now?" now":""}" title="${x.n} answers"><i style="height:${x.n?Math.max(14,x.n/mx*100):8}%;--i:${i}"></i>${x.l}</div>`).join("")}</div></button>
+  <button class="card bc press rise" style="--i:5" id="hdeck" ${deckN?"":"disabled"}><span class="art"><span class="fan">${c3.map(w=>UI.emblem(+w)).join("")}</span></span><b>Flashcards</b><span class="muted">${tl?`${tl} to flip through`:mis?`${mis} missed questions`:"Nothing left to learn"}</span></button>
+  <button class="card bc press rise" style="--i:6" data-go="notes"><span class="art"><span class="sheetart"><i></i><i></i><i></i></span></span><b>Notes</b><span class="muted">Only what you don't know yet</span></button>
+  </section></div>`;
+  $("home").querySelectorAll(".gbtn").forEach(b=>UI.bend(b,{rim:18,pull:46,blur:2}));
+}
+// one lecture at a glance
+let gm=null;   // which small sheet is open: {kind:"lec",w} | {kind:"map"}
+function sheetShow(html,locked){UI.sheet.show(html,locked)}
+function closeGm(){gm=null;UI.sheet.hide()}
+const xBtn=id=>`<button class="rb" id="${id}" aria-label="Close">${ic("x")}</button>`;
+function openLec(w){
+  const x=mastery().find(m=>m.w===w);if(!x)return;gm={kind:"lec",w};UI.sheet.dismiss=closeGm;
+  const as=alog.filter(a=>a.w===w),mi=missed.filter(r=>getQ(r).w===w).length,n=L().filter(e=>e[0]===w).length;
+  sheetShow(`<div class="lch" style="background:${UI.pal(w)[0]}">${UI.emblem(w)}<h2 id="mq"><small>Lecture ${w}</small>${WEEKS[w]}</h2></div>
+  <div class="facts"><div><b>${x.ct?`${x.ck}/${x.ct}`:"–"}</b><small>cards known</small></div><div><b>${x.qt?`${x.qm}/${x.qt}`:"–"}</b><small>questions mastered</small></div><div><b>${as.length?pct(as.filter(a=>a.ok).length,as.length)+"%":"–"}</b><small>answers right</small></div></div>
+  ${mi?`<p class="msg" style="margin:4px 4px 0">${mi} missed question${mi===1?"":"s"} from this lecture ${mi===1?"is":"are"} waiting in Cards.</p>`:""}
+  <div class="mf">${n?`<button class="btn pri" id="gdeck">${ic("flip")}Flip through ${n} card${n===1?"":"s"}</button>`:""}${n||mi?`<button class="btn" id="gcards">Show in Cards</button>`:""}${n||mi?"":`<p class="muted">No cards from this lecture yet. Questions you miss in tests show up here.</p>`}</div>`);
+}
+
+/* ---------- Cards: concepts to learn, known ones, and questions missed in tests ---------- */
+let view="learn",cur=null,lf="";   // lf = lecture filter ("" = all)
+function items(v=view,all=false){
+  const t=all?"":$("q").value.trim().toLowerCase(),s=$("sort").value,inL=w=>all||lf===""||w===+lf;
+  if(v==="tests"){
+    let es=missed.map((r,i)=>({r,q:getQ(r),i})).filter(x=>x.q&&inL(x.q.w)&&(!t||strip([x.q.t,x.q.ex||"",(x.q.o||[]).join(" "),(x.q.s||[]).map(s=>s[0]+" "+s[2]).join(" "),x.q.src,WEEKS[x.q.w]].join(" ")).toLowerCase().includes(t)));
     es.sort(s==="az"?(a,b)=>strip(a.q.t).localeCompare(strip(b.q.t)):s==="wk"?(a,b)=>a.q.w-b.q.w||a.i-b.i:(a,b)=>b.i-a.i);
     return es.map(x=>({id:x.r,q:x.q}));
   }
-  let es=L().map((e,i)=>({e,i})).filter(({e})=>(view==="known")===known.includes(e[1])).filter(({e})=>!t||strip([e[1],e[4],e[5],e[6],WEEKS[e[0]]].join(" ")).toLowerCase().includes(t));
+  let es=L().map((e,i)=>({e,i})).filter(({e})=>inL(e[0])&&(v==="known")===known.includes(e[1])).filter(({e})=>!t||strip([e[1],e[4],e[5],e[6],WEEKS[e[0]]].join(" ")).toLowerCase().includes(t));
   es.sort(s==="az"?(a,b)=>a.e[1].localeCompare(b.e[1]):s==="wk"?(a,b)=>a.e[0]-b.e[0]||a.i-b.i:(a,b)=>b.e[7].localeCompare(a.e[7])||b.i-a.i);
   return es.map(x=>({id:x.i,e:x.e}));
 }
-function draw(){
+let segTo=()=>{};
+function draw(dir){drawList();drawDetail(dir)}
+function drawList(swap){
   sumLine();
-  const nk=L().filter(e=>known.includes(e[1])).length;
-  $("seg").innerHTML=[["learn",`To learn ${L().length-nk}`],["known",`Known ${nk}`],["tests",`Missed in tests ${missed.length}`]].map(([k,l])=>`<button data-v="${k}" aria-pressed="${view===k}">${l}</button>`).join("");
-  const es=items();
-  if(cur===null||!es.some(x=>x.id===cur))cur=es.length?es[0].id:null;
-  $("list").innerHTML=es.map(x=>x.e?`<button class="item" data-i="${x.id}" aria-current="${x.id===cur}"><b>${x.e[1]}</b><span>Lecture ${x.e[0]} · ${WEEKS[x.e[0]]}</span></button>`
-    :`<button class="item" data-i="${x.id}" aria-current="${x.id===cur}"><b class="clip">${x.q.t}</b><span>Lecture ${x.q.w} · ${esc(x.q.src)}</span></button>`).join("")
-    ||`<p class="empty">${$("q").value?"No matches.":view==="known"?"Nothing marked as known yet.":view==="tests"?"No missed test questions. Wrong answers from the Tests tab land here.":L().length?"Everything is marked as known.":"This profile's log starts empty. Questions you get wrong in the Tests tab land in Missed in tests."}</p>`;
-  if(cur===null){$("detail").innerHTML=`<div class="paper"><p class="tag">${view==="known"?"Cards you mark with “I know this” appear here, and you can bring them back any time.":view==="tests"?"Every question you get wrong in a test is saved here with the right answer. Answer it right later (here or in any test) and it leaves the list.":"Nothing to show."}</p></div>`;return}
-  const pos=es.findIndex(x=>x.id===cur),nav=`<div class="nav"><button id="prev" ${pos<=0?"disabled":""}>‹ Previous</button><button id="next" ${pos>=es.length-1?"disabled":""}>Next ›</button></div>`;
-  if(view==="tests"){
-    const q=getQ(cur);
-    const body=q.k==="mc"?`<div class="sec"><h3>Correct answer</h3><p>${q.o[0]}</p></div><div class="sec hook"><h3>Why</h3><p>${q.ex}</p></div>`
-      :`<div class="sec"><h3>Statements</h3><ul class="stl">${q.s.map(s=>`<li><span class="tf ${s[1]?"ist":"isf"}">${s[1]?"True":"False"}</span><span>${s[0]}${s[1]?"":`<small>${s[2]}</small>`}</span></li>`).join("")}</ul></div>`;
-    $("detail").innerHTML=`<div class="paper"><button class="back" id="back">‹ All items</button><div class="meta"><span class="tag">Lecture ${q.w} · ${WEEKS[q.w]} · ${esc(q.src)}</span><button class="act" id="retry">↻ Retry this question</button></div><h2 class="q">${q.t}</h2>${body}${nav}</div><p class="note">Answer it right once and it leaves this list. Saved in this browser.</p>`;
-    return;
-  }
-  const e=LOG[cur],k=known.includes(e[1]);
-  $("detail").innerHTML=`<div class="paper"><button class="back" id="back">‹ All concepts</button><div class="meta"><span class="tag">Lecture ${e[0]} · ${WEEKS[e[0]]}</span><button class="act${k?" on":""}" id="kn">${k?"↩ Bring back":"✓ I know this (quiz)"}</button></div><h2>${e[1]}</h2><div class="sec"><h3>Definition</h3><p>${e[4]}</p></div><div class="sec"><h3>Example</h3><p>${e[5]}</p></div><div class="sec hook"><h3>Remember it</h3><p>${e[6]}</p></div>${nav}</div><p class="note">Your “known” marks are saved in this browser.</p>`;
+  const nk=L().filter(e=>known.includes(e[1])).length,cnt={learn:L().length-nk,known:nk,tests:missed.length};
+  $("seg").querySelectorAll("button").forEach(b=>{b.setAttribute("aria-pressed",view===b.dataset.v);b.lastElementChild.textContent=cnt[b.dataset.v]});segTo(true);
+  const ws=Object.keys(WEEKS).map(Number);if(lf!==""&&!ws.includes(+lf))lf="";
+  $("lec").innerHTML=`<option value="">All lectures</option>`+ws.map(w=>`<option value="${w}" ${lf!==""&&w===+lf?"selected":""}>${w} · ${WEEKS[w]}</option>`).join("");
+  const es=items();if(cur===null||!es.some(x=>x.id===cur))cur=es.length?es[0].id:null;
+  $("flip").innerHTML=ic("flip")+"Flip through";$("flip").disabled=!es.length;
+  const l=$("list");l.classList.remove("swap");
+  l.innerHTML=es.map((x,i)=>{const w=x.e?x.e[0]:x.q.w;return`<button class="item" style="--i:${i}" data-i="${x.id}" aria-current="${x.id===cur}">${UI.emblem(w)}<span><b class="${x.e?"":"clip"}">${x.e?x.e[1]:x.q.t}</b><small>${x.e?lecName(w):`Lecture ${w} · ${esc(x.q.src)}`}</small></span>${ic("next")}</button>`}).join("")
+    ||`<p class="empty">${$("q").value?"No matches.":lf!==""?`Nothing here from lecture ${lf}.`:view==="known"?"Nothing marked as known yet. Pass a card's 3-question quiz and it moves here.":view==="tests"?"No missed questions. Wrong answers from Tests land here with the right answer.":L().length?"Everything is marked as known. Well done.":"This profile starts empty. Take a test, and the questions you miss show up under Missed."}</p>`;
+  if(swap){void l.offsetWidth;l.classList.add("swap")}
 }
-function toggle(c){const es=items(),p=es.findIndex(x=>x.id===cur),nx=es[p+1]||es[p-1];known=known.includes(c)?known.filter(x=>x!==c):[...known,c];saveAll();cur=nx?nx.id:null;draw()}
-function go(d){const es=items(),p=es.findIndex(x=>x.id===cur);const n=es[p+d];if(n){cur=n.id;draw();$("detail").scrollTop=0;const el=document.querySelector(`#list .item[data-i="${CSS.escape(String(cur))}"]`);el&&el.scrollIntoView({block:"nearest"})}}
+const conceptHTML=e=>`<section class="sec"><h3>${ic("quote")}Definition</h3><p>${e[4]}</p></section>${e[5]?`<section class="sec"><h3>${ic("book")}Example</h3><p>${e[5]}</p></section>`:""}${e[6]?`<section class="sec hook"><h3>${ic("bulb")}Remember it</h3><p>${e[6]}</p></section>`:""}`;
+const stList=q=>`<ul class="stl">${q.s.map(s=>`<li><span class="tf ${s[1]?"ist":"isf"}">${s[1]?"True":"False"}</span><span>${s[0]}${s[1]||!s[2]?"":`<small>${s[2]}</small>`}</span></li>`).join("")}</ul>`;
+const band=(w,sub)=>`<div class="dh" style="background:${UI.pal(w)[0]}">${UI.emblem(w)}<p><small>${sub}</small>${WEEKS[w]||""}</p></div>`;
+function drawDetail(dir){
+  const d=$("detail"),bar=$("lbar");
+  if(cur===null){d.innerHTML=`<div class="pg"><p class="empty">${view==="known"?"Cards you mark as known appear here, and you can bring them back any time.":view==="tests"?"Every question you get wrong in a test is saved here. Answer it right later and it leaves the list.":"Nothing to show."}</p></div>`;bar.innerHTML="";return}
+  const es=items(),pos=es.findIndex(x=>x.id===cur),x=es[pos];let body,main;
+  if(x.q){const q=x.q;body=band(q.w,`Lecture ${q.w} · ${esc(q.src)}`)+`<h2 class="dt q">${q.t}</h2>`+(q.k==="mc"?`<section class="sec good"><h3>${ic("check")}Correct answer</h3><p>${q.o[0]}</p></section>${q.ex?`<section class="sec"><h3>${ic("quote")}Why</h3><p>${q.ex}</p></section>`:""}`:`<section class="sec"><h3>${ic("tests")}Statements</h3>${stList(q)}</section>`);
+    main=`<button class="cta glass" id="retry">${ic("retry")}Retry it</button>`}
+  else{const e=x.e,k=known.includes(e[1]);body=band(e[0],`Lecture ${e[0]}`)+`<h2 class="dt">${e[1]}</h2>`+conceptHTML(e);
+    main=`<button class="cta glass${k?" alt":""}" id="kn">${k?ic("retry")+"Bring back":ic("check")+"I know this"}</button>`}
+  d.innerHTML=`<div class="pg${dir?" turn":""}" style="--dir:${dir||1}">${body}</div>`;d.scrollTop=0;
+  // keep the bar's buttons in place between cards, so presses can finish their animation
+  bar.innerHTML=`<button class="glass rb" id="prev" aria-label="Previous" ${pos<=0?"disabled":""}>${ic("back")}</button>${main}<button class="glass rb" id="next" aria-label="Next" ${pos>=es.length-1?"disabled":""}>${ic("next")}</button>`;
+  bendBar(bar);
+}
+const bendBar=b=>b.querySelectorAll(".glass").forEach(x=>UI.bend(x,{rim:15,pull:36,blur:3}));
+function select(id,dir){cur=id;document.querySelectorAll("#list .item").forEach(b=>{const on=b.dataset.i===String(id);b.setAttribute("aria-current",on);if(on&&dir)b.scrollIntoView({block:"nearest",behavior:UI.still()?"auto":"smooth"})});drawDetail(dir)}
+function toggle(c){
+  const es=items(),p=es.findIndex(x=>x.e&&x.e[1]===c),here=p>=0&&es[p].id===cur,nx=es[p+1]||es[p-1],was=known.includes(c);
+  known=was?known.filter(x=>x!==c):[...known,c];saveAll();if(here)cur=nx?nx.id:null;
+  UI.toast(was?"Back in To learn":"Marked as known",was?"retry":"check");UI.tap();
+  if(tab==="log"){drawList(true);drawDetail(1);if(cur===null)UI.pop(scr("log"))}else drawTab();
+}
+function go(d){const es=items(),p=es.findIndex(x=>x.id===cur),n=es[p+d];if(n)select(n.id,d)}
 
-/* ---------- modal quiz (concept proof, or retry one missed question) ---------- */
+/* ---------- flashcards: a deck you flip and throw ---------- */
+let dk=null;   // {ids:[{id,e|q}], i}
+const dkKey=x=>x.e?x.e[1]:x.id;
+function openDeck(list){
+  if(!list.length)return;dk={all:list,i:0,n:list.length};UI.cover.dismiss=closeDeck;
+  UI.cover.show(`<header class="rh"><button class="glass rb" id="dx" aria-label="Close flashcards">${ic("x")}</button><div class="mid"><span class="cnt" id="dcnt"></span><div class="track" id="dtrack"></div></div><span style="width:46px"></span></header><div class="deckw" id="deck"></div><footer class="df" id="dbtn"></footer>`,"deck");
+  drawDeck();
+}
+function closeDeck(){dk=null;UI.cover.hide();drawTab()}
+function fcHTML(x,cls){
+  const w=x.e?x.e[0]:x.q.w,c=UI.pal(w),q=x.q;
+  const back=x.e?`<h3>${x.e[1]}</h3><p>${x.e[4]}</p>${x.e[5]?`<p><span class="kx">Example</span>${x.e[5]}</p>`:""}${x.e[6]?`<p class="hk"><span class="kx">Remember it</span>${x.e[6]}</p>`:""}`
+    :q.k==="mc"?`<h3>${q.o[0]}</h3><p><span class="kx">Why</span>${q.ex}</p>`:stList(q);
+  return`<div class="fc ${cls}"><div class="fi"><div class="ff fr" style="background:${c[0]}">${UI.emblem(w)}<div style="background:${c[0]}"><small>${lecName(w)}</small><b class="${x.q?"lq":""}">${x.e?x.e[1]:q.t}</b><em>${ic("flip")}Tap to flip</em></div></div><div class="ff bk">${back}</div></div></div>`;
+}
+const dkAt=k=>dk.all[(dk.i+k)%dk.all.length];
+function drawDeck(){
+  const n=dk.all.length;$("deck").innerHTML=(n>2?fcHTML(dkAt(2),"b2"):"")+(n>1?fcHTML(dkAt(1),"b1"):"")+fcHTML(dkAt(0),"top");dkBar();
+}
+function dkBar(){
+  const n=dk.all.length,x=dkAt(0),k=x.e&&known.includes(x.e[1]);
+  $("dcnt").textContent=`${dk.i+1} of ${n}`;$("dtrack").innerHTML=`<i style="flex:none;border-radius:4px;width:${(dk.i+1)/n*100}%;background:var(--tint)"></i>`;
+  $("dbtn").innerHTML=`<button class="glass rb" id="dprev" aria-label="Previous card" ${n<2?"disabled":""}>${ic("back")}</button>${k?`<button class="cta alt glass" id="dflip">${ic("flip")}Flip</button>`:`<button class="cta glass" id="dknow">${ic(x.e?"check":"retry")}${x.e?"I know this":"Retry it"}</button>`}<button class="glass rb" id="dnext" aria-label="Next card" ${n<2?"disabled":""}>${ic("next")}</button>`;
+}
+const dkTop=()=>$("deck")&&$("deck").querySelector(".fc.top");
+function dkFlip(){const c=dkTop();if(c){c.classList.toggle("flipped");UI.tap()}}
+// throw the top card away and let the next one rise
+function dkNext(dir=-1,vx=0,drop=false){
+  const c=dkTop();if(!c||!dk)return;const n=dk.all.length;if(n<2&&!drop)return;
+  c.classList.remove("top");c.style.pointerEvents="none";
+  const m=new DOMMatrix(getComputedStyle(c).transform),x0=m.m41,y0=m.m42,X=dir*(innerWidth*.6+300);
+  UI.anim(c,[{transform:`translate(${x0}px,${y0}px) rotate(${x0/20}deg)`},{transform:`translate(${X}px,${y0+30}px) rotate(${dir*24}deg)`}],{duration:Math.max(240,430-Math.abs(vx)*90),easing:"cubic-bezier(.3,.3,.6,1)",fill:"forwards"}).then(()=>c.remove());
+  if(drop){dk.all.splice(dk.i,1);if(!dk.all.length){closeDeck();UI.toast("Deck finished");return}dk.i%=dk.all.length}else dk.i=(dk.i+1)%n;
+  const D=$("deck"),b1=D.querySelector(".b1"),b2=D.querySelector(".b2");
+  if(b1){b1.classList.add("top");requestAnimationFrame(()=>b1.classList.remove("b1"))}else D.insertAdjacentHTML("afterbegin",fcHTML(dkAt(0),"top"));
+  if(b2){b2.classList.replace("b2","b1")}
+  const m2=dk.all.length;if(m2>2)D.insertAdjacentHTML("afterbegin",fcHTML(dkAt(2),"b2"));else if(m2===2&&!D.querySelector(".b1"))D.insertAdjacentHTML("afterbegin",fcHTML(dkAt(1),"b1"));
+  dkBar();
+}
+function dkPrev(){
+  const n=dk.all.length;if(n<2)return;dk.i=(dk.i-1+n)%n;drawDeck();const c=dkTop();
+  UI.anim(c,[{transform:`translate(${-innerWidth*.6-300}px,30px) rotate(-22deg)`},{transform:"none"}],{duration:620});
+}
+// after a quiz opened from the deck: a card that is now known, or a question that is no longer missed, leaves the deck
+function dkCheck(){if(!dk)return;const x=dkAt(0);if(x.e?known.includes(x.e[1])&&!x.was:!missed.includes(x.id))dkNext(1,0,true);else dkBar()}
+(()=>{let t=null;
+  document.addEventListener("pointerdown",e=>{const c=e.target.closest&&e.target.closest(".fc.top");if(!c||!dk||e.button)return;t={c,x:e.clientX,y:e.clientY,id:e.pointerId,on:false,lx:e.clientX,lt:e.timeStamp,v:0,dx:0}});
+  document.addEventListener("pointermove",e=>{if(!t||e.pointerId!==t.id)return;const dx=e.clientX-t.x,dy=e.clientY-t.y;
+    if(!t.on){if(Math.hypot(dx,dy)<8)return;t.on=true;t.c.style.transition="none";try{t.c.setPointerCapture(t.id)}catch(x){}if(t.sp)t.sp.stop()}
+    t.v=.7*(e.clientX-t.lx)/Math.max(1,e.timeStamp-t.lt)+.3*t.v;t.lx=e.clientX;t.lt=e.timeStamp;t.dx=dx;t.c.style.transform=`translate(${dx}px,${dy*.45}px) rotate(${dx/20}deg)`;t.dy=dy*.45});
+  const end=e=>{if(!t||e.pointerId!==t.id)return;const s=t;t=null;
+    if(!s.on){if(e.type==="pointerup"&&!e.target.closest("a"))dkFlip();return}
+    if(dk&&dk.all.length>1&&e.type==="pointerup"&&(Math.abs(s.dx)>100||Math.abs(s.v)>.55&&Math.abs(s.dx)>24)){UI.tap();dkNext(Math.sign(s.dx),s.v);return}
+    UI.spring({from:1,to:0,k:240,c:20,eps:.002,v:0,set:p=>{s.c.style.transform=p?`translate(${s.dx*p}px,${s.dy*p}px) rotate(${s.dx*p/20}deg)`:""},done:()=>{s.c.style.transition=""}})};
+  document.addEventListener("pointerup",end);document.addEventListener("pointercancel",end);
+})();
+
+/* ---------- quiz sheet (prove a concept, or retry one missed question) ---------- */
 let mq=null;
 function openModal(kind,key){
   const qs=kind==="concept"?conceptQs(key):[getQ(key)];
-  mq={kind,key,k:0,its:qs.map(item)};$("ov").hidden=false;drawM();
+  mq={kind,key,k:0,its:qs.map(item)};UI.sheet.dismiss=closeModal;drawM();
 }
-function closeModal(){mq=null;$("ov").hidden=true;const k=$("kn")||$("retry");k&&k.focus()}
+function closeModal(){const redo=mq&&mq.kind==="retry"&&mq.k>=mq.its.length;mq=null;UI.sheet.hide();if(dk)dkCheck();else if(redo){drawTab();if(tab==="log"&&cur===null)UI.pop(scr("log"))}const k=$("kn")||$("retry");k&&k.focus({preventScroll:true})}
+const pipsHTML=()=>`<span class="pips">${mq.its.map((it,i)=>`<i class="${!it.chk?(i===mq.k?"cur":""):isOk(it)?"ok":"bad"}"></i>`).join("")}</span>`;
 function drawM(){
-  const m=$("modal"),n=mq.its.length,title=mq.kind==="concept"?mq.key:"Retry";
-  const pips=`<span class="pips">${mq.its.map((it,i)=>`<i class="${!it.chk?(i===mq.k?"cur":""):isOk(it)?"ok":"bad"}"></i>`).join("")}</span>`;
+  const n=mq.its.length,title=mq.kind==="concept"?mq.key:"Retry";
   if(mq.k>=n){
-    const r=mq.its.filter(isOk).length,pass=r===n;
-    if(mq.kind==="concept"){
-      m.innerHTML=`<div class="mt"><span>${title}</span>${pips}</div><p class="res" id="mq">${r}/${n}</p><p class="msg">${pass?"All correct. You can move it to Known.":"Not yet. It stays in To learn so you can review it first."}</p>${pass?"":`<div class="opts" style="margin-top:14px">${mq.its.filter(it=>!isOk(it)).map(it=>`<div class="opt right" style="cursor:default"><span class="t"><b>${it.q.t}</b><br>${it.q.o[0]}</span></div>`).join("")}</div>`}<div class="mf">${pass?`<span></span><button class="mb pri" id="qmark">Mark as known</button>`:`<button class="mb" id="qclose">Back to the concept</button><button class="mb pri" id="qretry">Try again</button>`}</div>`;
-    }else{
-      m.innerHTML=`<div class="mt"><span>Retry</span>${pips}</div><p class="res" id="mq">${pass?"Got it.":"Not yet."}</p><p class="msg">${pass?"It leaves your missed list.":"It stays in your missed list."}</p><div class="mf"><span></span><button class="mb pri" id="qclose">Done</button></div>`;
-    }
-    m.querySelector(".mb.pri").focus();return;
+    const r=mq.its.filter(isOk).length,pass=r===n;let h;
+    if(mq.kind==="concept")h=`<div class="mt"><h2>${title}</h2>${xBtn("qclose")}</div><p class="big" id="mq">${r}/${n}</p><p class="cen">${pass?"All correct. You can move it to Known.":"Not yet. It stays in To learn so you can review it first."}</p>${pass?"":`<ul class="ml" style="margin-top:16px">${mq.its.filter(it=>!isOk(it)).map(it=>`<li>${it.q.t}<br><em>${it.q.o[0]}</em></li>`).join("")}</ul>`}<div class="mf">${pass?`<button class="btn pri" id="qmark">${ic("check")}Mark as known</button>`:`<button class="btn" id="qclose2">Back to the card</button><button class="btn pri" id="qretry">Try again</button>`}</div>`;
+    else h=`<div class="mt"><h2 id="mq">${pass?"Got it":"Not yet"}</h2>${xBtn("qclose")}</div><p class="muted">${pass?"It leaves your missed list.":"It stays in your missed list, with the right answer."}</p><div class="mf"><button class="btn pri" id="qclose2">Done</button></div>`;
+    sheetShow(h);if(pass){UI.confetti();UI.tap()}$("modal").querySelector(".pri").focus({preventScroll:true});return;
   }
-  const it=mq.its[mq.k],last=mq.k===n-1;
-  m.innerHTML=`<div class="mt"><span>${mq.kind==="concept"?"Prove it: "+title:"Retry · Lecture "+it.q.w}</span>${pips}</div>${qBody(it)}<div class="mf"><button class="mb" id="qcancel">Cancel</button>${it.chk?`<button class="mb pri" id="qnext">${last?"See result":"Next"}</button>`:it.q.k==="tf"?`<button class="mb pri" id="qcheck" ${it.a.length?"":"disabled"}>Check</button>`:""}</div>`;
-  const f=m.querySelector(it.chk?"#qnext":".opt");f&&f.focus();
+  const it=mq.its[mq.k];
+  sheetShow(`<div class="mt"><h2 style="font-size:17px;letter-spacing:0">${mq.kind==="concept"?title:lecName(it.q.w)}</h2>${pipsHTML()}${xBtn("qcancel")}</div>${qHTML(it,"mq")}<div class="fb" id="qfb"></div><div class="mf" id="qmf">${it.q.k==="tf"?`<button class="btn pri" id="qcheck" ${it.a.length?"":"disabled"}>Check</button>`:""}</div>`);
+  if(it.chk)paintM(false);
 }
-function finishModal(){
-  if(mq.kind==="retry"){mq.its.forEach(record);saveAll()}
+function paintM(live){ // the answer is in: colour the options, explain, offer the next step
+  const it=mq.its[mq.k],m=$("modal");
+  const f=()=>{reveal(m,it,live);m.querySelector(".pips").outerHTML=pipsHTML();$("qfb").innerHTML=fbHTML(it);$("qmf").innerHTML=`<button class="btn pri" id="qnext">${mq.k===mq.its.length-1?"See result":"Next"}</button>`};
+  live?grow(m,f):f();UI.tap();$("qnext").focus({preventScroll:true});
 }
+function finishModal(){if(mq.kind==="retry"){mq.its.forEach(record);saveAll();sumLine()}}
+// mark or unmark a false statement without redrawing
+function pickTF(root,it,el,btn){const k=+el.dataset.s,on=it.a.includes(k);el.setAttribute("aria-pressed",on);const i=it.ord.indexOf(k);el.querySelector(".mk").innerHTML=on?cross:i+1;const b=$(btn);if(b)b.disabled=!it.a.length;UI.tap()}
 
 /* ---------- Tests ---------- */
-let tsel=ld("cp-tsel","drill"),tview="intro";  // intro | run
+let tsel=ld("cp-tsel","drill"),tview="intro";  // intro | run (the full-screen cover)
 if(tsel!=="drill"&&!TESTS.some(t=>t.id===tsel))tsel="drill";
+const drillL=()=>toLearn().filter(e=>QZ[e[1]]);
+const drillN=()=>{const m=missed.length,n=drillL().length;return Math.min(Math.max(20,m),m+n)};
 function drillItems(){
   const m=shuf(missed).map(getQ).filter(Boolean);
-  const c=shuf(L().filter(e=>!known.includes(e[1])&&QZ[e[1]]).map(e=>shuf(conceptQs(e[1]))[0]));
+  const c=shuf(drillL().map(e=>shuf(conceptQs(e[1]))[0]));
   return [...m,...c].slice(0,Math.max(20,m.length)).map(item);
 }
-const tinfo=id=>id==="drill"?{id,title:"Mistakes drill",sub:"Your missed test questions plus one question for each concept you're still learning. Built fresh every time.",type:"mix"}:TESTS.find(t=>t.id===id);
+const tinfo=id=>id==="drill"?{id,title:"Mistakes drill",sub:"Your missed test questions plus one question for each concept you're still learning. Built fresh every time",type:"mix"}:TESTS.find(t=>t.id===id);
 function lastScore(id){const h=hist(id);return h.length?h[h.length-1]:null}
-function drawT(){
+const isLive=id=>!!(run&&run.id===id&&!run.done);
+const scoreRing=(id,size=50)=>{const l=lastScore(id),p=l?l.s/l.n:null;return isLive(id)?UI.ring(run.its.filter(answered).length/run.its.length,size,5,ic("play")):UI.ring(p,size,5,l?Math.round(p*100):"–",p===null?"":p>=.8?"ok":p<.6?"lo":"")};
+const DART='<svg class="dart" viewBox="0 0 100 100" aria-hidden="true"><circle class="e1" cx="50" cy="50" r="46" fill="#b8341c"/><circle class="e2" cx="50" cy="50" r="33" fill="#ffd3a8"/><circle class="e2" cx="50" cy="50" r="20" fill="#d8472b"/><circle class="e3" cx="50" cy="50" r="8.500" fill="#fff"/></svg>';
+function drawT(dir){
   sumLine();
-  const nL=L().filter(e=>!known.includes(e[1])&&QZ[e[1]]).length;
-  const row=(id,t,sub)=>`<button class="item" data-t="${id}" aria-current="${tsel===id}"><b>${t}</b><span>${sub}</span></button>`;
-  const ls=id=>{const l=lastScore(id),live=run&&run.id===id&&!run.done;return live?"In progress":l?`Last: ${l.s}/${l.n} · ${l.d}`:"Not taken yet"};
-  $("tlist").innerHTML=`<p class="lh">FROM YOUR LOG</p>`+row("drill","Mistakes drill",run&&run.id==="drill"&&!run.done?"In progress":`${missed.length} missed questions · ${nL} concepts`)
-    +`<p class="lh">PRACTICE TESTS</p>`+TESTS.map(t=>row(t.id,esc(t.title),ls(t.id))).join("");
-  const T=tinfo(tsel),d=$("tdetail");
-  if(run&&run.id===tsel&&tview==="run"){drawRun();return}
-  const h=hist(tsel).slice(-5).reverse();
-  const live=run&&!run.done;
-  const n=tsel==="drill"?Math.min(Math.max(20,missed.length),missed.length+nL):T.Q.length;
-  d.innerHTML=`<div class="paper"><button class="back" id="tback">‹ All tests</button><p class="tag">${tsel==="drill"?"Built from your Mistakes Log":T.type==="tf"?"Select the false statements":"Multiple choice"} · ${n} questions</p><h2>${esc(T.title)}</h2><p>${esc(T.sub)}.</p>
-  <div class="sec"><h3>How it links to your log</h3><p>Every question you get wrong goes into <b>Mistakes Log → Missed in tests</b> with the right answer. Get it right later, in any test or with Retry, and it leaves the list.</p></div>
-  ${h.length?`<div class="sec"><h3>Recent scores</h3><ul class="hist">${h.map(x=>`<li>${x.d}: ${x.s}/${x.n}${x.old?" (before the app)":""}</li>`).join("")}</ul></div>`:""}
-  <div class="nav">${run&&run.id===tsel&&!run.done?`<button class="pri" id="tresume">Continue (${run.its.filter(answered).length}/${run.its.length})</button><button id="tstart">Start over</button>`:`<span class="tag">${live?`Starting replaces your unfinished “${esc(run.title)}”.`:""}</span><button class="pri" id="tstart" ${n?"":"disabled"}>${n?"Start":"Nothing to drill yet"}</button>`}</div></div>`;
+  const nL=drillL().length,n0=drillN();
+  $("tlist").innerHTML=`<button class="drill press" data-t="drill">${DART}<span><b>Mistakes drill</b><small>${n0?`${missed.length} missed question${missed.length===1?"":"s"} and ${nL} concept${nL===1?"":"s"} to learn`:"Nothing to drill yet. Take a test first."}</small><i class="chip glass" style="font-style:normal">${ic(isLive("drill")?"play":"bolt")}${isLive("drill")?"Continue":n0?`${n0} questions`:"Empty"}</i></span></button>
+  <h2 class="st">Practice tests</h2><div class="list">${TESTS.map((t,i)=>{const l=lastScore(t.id);return`<button class="item" style="--i:${i+1}" data-t="${t.id}" aria-current="${tsel===t.id}">${scoreRing(t.id)}<span><b>${esc(t.title)}</b><small>${isLive(t.id)?`In progress, ${run.its.filter(answered).length} of ${run.its.length}`:l?`Last ${l.s}/${l.n} · ${l.d}`:`${t.Q.length} questions · not taken yet`}</small></span>${ic("next")}</button>`}).join("")}</div>`;
+  const T=tinfo(tsel),h=hist(tsel),n=tsel==="drill"?n0:T.Q.length,best=h.length?Math.max(...h.map(x=>x.s/x.n)):null,mine=isLive(tsel),other=run&&!run.done&&!mine;
+  const w=tsel==="drill"?null:UI.hash(T.id+sub)%12;
+  $("tdetail").innerHTML=`<div class="pg${dir?" turn":""}">${w===null?`<div class="dh" style="background:#d8472b"><span class="emb">${DART.replace('class="dart"',"")}</span><p><small>${n} questions</small>From your mistakes</p></div>`:`<div class="dh" style="background:${UI.pal(w)[0]}">${UI.emblem(w)}<p><small>${n} questions</small>${T.type==="tf"?"True or false":"Multiple choice"}</p></div>`}
+  <h2 class="dt">${esc(T.title)}</h2><p class="lead">${esc(T.sub)}.</p>
+  <div class="facts"><div><b>${n}</b><small>questions</small></div><div><b>${best===null?"–":Math.round(best*100)+"%"}</b><small>best score</small></div><div><b>${h.length}</b><small>time${h.length===1?"":"s"} taken</small></div></div>
+  ${h.length?`<section class="sec"><h3>${ic("stats")}Your scores</h3><div class="hbars">${h.slice(-6).map((x,i)=>`<div title="${x.old?"Before the app":x.d}"><span>${x.s}/${x.n}</span><i style="height:${Math.max(5,x.s/x.n*70)}%;--i:${i}"></i><small>${x.d.slice(8)}.${+x.d.slice(5,7)}.</small></div>`).join("")}</div></section>`:""}
+  <section class="sec hook"><h3>${ic("bulb")}Wrong answers are saved</h3><p>Every question you miss goes to <b>Cards → Missed</b> with the right answer. Get it right later, in any test or with Retry, and it leaves the list.</p></section>
+  ${other?`<p class="muted" style="padding:4px 6px">Starting replaces your unfinished “${esc(run.title)}”.</p>`:""}</div>`;
+  $("tdetail").scrollTop=0;
+  $("tbar").innerHTML=mine?`<button class="cta alt glass" id="tstart">Start over</button><button class="cta glass" id="tresume">${ic("play")}Continue ${run.its.filter(answered).length}/${run.its.length}</button>`:`<button class="cta glass" id="tstart" ${n?"":"disabled"}>${n?ic("play")+"Start":"Nothing to drill yet"}</button>`;
+  bendBar($("tbar"));
 }
+function pickTest(id){tsel=id;sv("cp-tsel",id);drawT(1);UI.push(scr("tests"))}
 function startRun(id){
-  const T=tinfo(id);
-  const its=id==="drill"?drillItems():T.Q.map((_,i)=>item(getQ(id+":"+i)));
-  run={id,title:T.title,its,cur:0,done:false};tview="run";saveAll();drawT();$("tdetail").scrollTop=0;
+  const T=tinfo(id);tsel=id;sv("cp-tsel",id);
+  const its=id==="drill"?drillItems():T.Q.map((_,i)=>item(getQ(id+":"+i)));if(!its.length)return;
+  run={id,title:T.title,its,cur:0,done:false};saveAll();openRun();
 }
-function drawRun(){
-  const d=$("tdetail"),n=run.its.length;
+function openRun(){
+  if(!run)return;tsel=run.id;sv("cp-tsel",tsel);tview="run";UI.cover.dismiss=closeRun;
+  UI.cover.show(`<header class="rh"><button class="glass rb" id="rx" aria-label="Close, progress is saved">${ic("x")}</button><div class="mid"><span>${esc(run.title)} <span class="cnt" id="rcnt" style="color:var(--mute)"></span></span><div class="track" id="rtrack"></div></div><button class="glass rb" id="rmap" aria-label="All questions">${ic("grid")}</button></header><div class="rs" id="rs"></div><footer class="rf" id="rf"><div class="panel glass"><div class="fb" id="rfb"></div><div class="rnav" id="rnav"></div></div></footer>`,"run");
+  if(run.done)drawResults();else drawRun(0);
+}
+function closeRun(){tview="intro";UI.cover.hide();drawTab()}
+const nextOpen=()=>{const n=run.its.findIndex((x,i)=>i>run.cur&&!x.chk);return n>=0?n:run.its.findIndex((x,i)=>i!==run.cur&&!x.chk)};
+function drawRun(dir=0){
   if(run.done){drawResults();return}
-  const it=run.its[run.cur],na=run.its.filter(answered).length;
-  const dots=`<div class="pdots" aria-label="Questions">${run.its.map((x,i)=>`<button class="pd ${x.chk?(isOk(x)?"ok":"bad"):""} ${i===run.cur?"cur":""}" data-p="${i}" aria-label="Question ${i+1}"></button>`).join("")}</div>`;
-  const right=!it.chk?(it.q.k==="tf"?`<button class="pri" id="tcheck" ${it.a.length?"":"disabled"}>Check</button>`:`<span></span>`):na===n?`<button class="pri" id="tfin">See results</button>`:`<button class="pri" id="tnext">Next</button>`;
-  d.innerHTML=`<div class="paper"><button class="back" id="tback">‹ All tests</button><div class="meta"><span class="tag">${esc(run.title)} · Lecture ${it.q.w} · ${WEEKS[it.q.w]||""}</span><span class="tag">${run.cur+1} of ${n} · ${na} answered</span></div>${dots}${qBody(it)}<div class="nav"><button id="tprev" ${run.cur===0?"disabled":""}>‹ Back</button>${right}</div></div><p class="note">Progress is saved in this browser, so you can leave and come back.</p>`;
+  const it=run.its[run.cur],rs=$("rs"),old=rs.lastElementChild;
+  const p=document.createElement("div");p.className="qp";p.innerHTML=`<div>${lecTag(it.q.w)}${qHTML(it)}</div>`;rs.appendChild(p);
+  if(it.chk)reveal(p,it,false);
+  if(old){old.style.pointerEvents="none";old.setAttribute("aria-hidden","true");if(dir)UI.anim(old,[{transform:"none",opacity:1},{transform:`translateX(${-dir*34}%) scale(.96)`,opacity:0}],{duration:360}).then(()=>old.remove());else old.remove()}
+  if(dir)UI.anim(p,[{transform:`translateX(${dir*62}%)`,opacity:.2},{transform:"none",opacity:1}],{duration:560});
+  runBar(false);
+}
+function runBar(live){
+  const n=run.its.length,it=run.its[run.cur],na=run.its.filter(answered).length;
+  $("rcnt").textContent=`${run.cur+1}/${n}`;
+  $("rtrack").innerHTML=run.its.map((x,i)=>`<i class="${x.chk?(isOk(x)?"ok":"bad"):i===run.cur?"cur":""}"></i>`).join("");
+  const pn=$("rf").firstElementChild,f=()=>{
+    $("rfb").innerHTML=it.chk?fbHTML(it):"";
+    $("rnav").innerHTML=`<button class="btn" id="tprev" aria-label="Previous question" ${run.cur?"":"disabled"}>${ic("back")}</button>`+(it.chk?na===n?`<button class="btn pri" id="tfin">See results</button>`:`<button class="btn pri" id="tnext">Next</button>`
+      :it.q.k==="tf"?`<button class="btn pri" id="tcheck" ${it.a.length?"":"disabled"}>Check</button>`:nextOpen()>=0?`<button class="btn" id="tskip" style="flex:1">Skip for now</button>`:`<span></span>`)};
+  live?grow(pn,f):f();
+  const p=$("rs").lastElementChild;if(p)p.style.paddingBottom=$("rf").offsetHeight+22+"px";
+}
+function answerRun(){ // the current question was just answered
+  const it=run.its[run.cur],p=$("rs").lastElementChild;reveal(p,it,true);runBar(true);UI.tap();saveAll();
+  const b=$("tnext")||$("tfin");b&&b.focus({preventScroll:true});
+  const w=p.querySelector(".wrong,.right,.miss");w&&w.scrollIntoView({block:"nearest",behavior:"smooth"});
+}
+function jump(i){if(i<0||i===run.cur)return;const d=i>run.cur?1:-1;run.cur=i;saveAll();drawRun(d)}
+function openMap(){
+  gm={kind:"map"};UI.sheet.dismiss=closeGm;
+  sheetShow(`<div class="mt"><h2 id="mq">Questions</h2>${xBtn("gclose")}</div><p class="muted">${run.its.filter(answered).length} of ${run.its.length} answered. Tap a number to jump there.</p><div class="qmap">${run.its.map((x,i)=>`<button class="${x.chk?isOk(x)?"ok":"bad":""}${i===run.cur?" cur":""}" data-p="${i}" aria-label="Question ${i+1}${x.chk?isOk(x)?", right":", wrong":""}">${i+1}</button>`).join("")}</div>`);
 }
 function drawResults(){
-  const its=run.its,n=its.length,r=its.filter(isOk).length;
+  const its=run.its,n=its.length,r=its.filter(isOk).length,p=r/n,wrong=its.filter(x=>!isOk(x));
   const wks=[...new Set(its.map(x=>x.q.w))].sort((a,b)=>a-b);
-  const rows=wks.map(w=>{const xs=its.filter(x=>x.q.w===w),k=xs.filter(isOk).length,p=k/xs.length;return`<div class="row"><span>L${w} ${WEEKS[w]}</span><div class="rb"><i style="width:${p*100}%;background:${p>=1?"#2ea043":p>=.67?"var(--gold)":"var(--red)"}"></i></div><span>${k}/${xs.length}</span></div>`}).join("");
-  const wrong=its.filter(x=>!isOk(x));
-  const ml=wrong.map(x=>x.q.k==="mc"?`<li><b>L${x.q.w}:</b> ${x.q.t}<br><em>${x.q.o[0]}</em></li>`:`<li><b>L${x.q.w}:</b> ${x.q.t}<br>${x.q.s.filter(s=>!s[1]).map(s=>`False: ${s[0]}<br><em>${s[2]}</em>`).join("<br>")}</li>`).join("");
-  const added=wrong.filter(x=>x.q.ref).length,fromLog=wrong.filter(x=>x.q.concept).map(x=>x.q.concept);
-  $("tdetail").innerHTML=`<div class="paper"><button class="back" id="tback">‹ All tests</button><p class="tag">${esc(run.title)} · results</p><p class="big">${r}/${n}</p><p>${Math.round(r/n*100)}%. ${added?`<b>${added}</b> question${added>1?"s":""} saved to <b>Missed in tests</b> in your log.`:"Nothing new for your log."}${fromLog.length?` Still shaky on: ${[...new Set(fromLog)].map(esc).join(", ")}.`:""}</p>
-  <div class="nav" style="justify-content:flex-start"><button class="pri" id="tagain">Retake</button>${added?`<button id="tgolog">Open missed questions</button>`:""}<button id="tcopy">Copy results</button></div><p class="tag" id="tcmsg" aria-live="polite"></p>
-  <div class="sec"><h3>By lecture</h3><div class="rows">${rows}</div></div>${ml?`<div class="sec"><h3>What you missed</h3><ul class="ml">${ml}</ul></div>`:""}</div>`;
+  const rows=wks.map((w,i)=>{const xs=its.filter(x=>x.q.w===w),k=xs.filter(isOk).length;return lrow(w,k/xs.length,`${k}/${xs.length}`,"",i)}).join("");
+  const ml=wrong.map(x=>`<li><small>${lecName(x.q.w)}</small>${x.q.t}<br>${x.q.k==="mc"?`<em>${x.q.o[0]}</em>`:x.q.s.filter(s=>!s[1]).map(s=>`False: ${s[0]}<br><em>${s[2]}</em>`).join("<br>")}</li>`).join("");
+  const added=wrong.filter(x=>x.q.ref).length,shaky=[...new Set(wrong.filter(x=>x.q.concept).map(x=>x.q.concept))];
+  const h=hist(run.id),prev=h.length>1?h[h.length-2]:null,df=prev?Math.round((p-prev.s/prev.n)*100):null;
+  $("rcnt").textContent="results";$("rtrack").innerHTML=its.map(x=>`<i class="${isOk(x)?"ok":"bad"}"></i>`).join("");$("rmap").style.visibility="hidden";
+  $("rf").hidden=true;
+  $("rs").innerHTML=`<div class="qp"><div><div class="res">${UI.ring(p,190,17,`<span><span data-n="${Math.round(p*100)}" data-s="%">${Math.round(p*100)}%</span><small>${r} of ${n}</small></span>`,p>=.8?"ok":p<.6?"lo":"")}
+  <h2>${p===1?"Every single one":p>=.8?"Strong round":p>=.6?"Getting there":"Good thing this was practice"}</h2>
+  <p>${df===null?"":df===0?"Same score as last time. ":`${Math.abs(df)} points ${df>0?"better":"lower"} than last time. `}${added?`<b>${added}</b> question${added===1?" is":"s are"} saved under Missed in Cards.`:"Nothing new for your missed list."}${shaky.length?` Still shaky: ${shaky.map(esc).join(", ")}.`:""}</p>
+  <div class="btns"><button class="btn pri" id="tagain">${ic("retry")}Retake</button>${added?`<button class="btn" id="tgolog">Open missed</button>`:""}<button class="btn" id="tcopy">${ic("copy")}Copy</button></div><p class="msg" id="tcmsg" aria-live="polite"></p></div>
+  <section class="card" style="margin-bottom:14px"><div class="hd" style="margin-bottom:6px">By lecture</div>${rows}</section>${ml?`<section class="card"><div class="hd" style="margin-bottom:12px">What you missed</div><ul class="ml">${ml}</ul></section>`:""}</div></div>`;
+  UI.enter($("rs"));if(p>=.8)UI.confetti();
 }
 function finishRun(){
   run.done=true;run.its.forEach(record);
   (scores[run.id]=scores[run.id]||[]).push({d:today(),s:run.its.filter(isOk).length,n:run.its.length});
-  saveAll();drawT();$("tdetail").scrollTop=0;
+  saveAll();drawResults();sumLine();
 }
 function summary(){
   const its=run.its,wks=[...new Set(its.map(x=>x.q.w))].sort((a,b)=>a-b);
@@ -284,57 +466,54 @@ function mastery(){
   });
 }
 const pct=(a,b)=>b?Math.round(a/b*100):0;
+// a lecture (or a person) with a bar: p is 0..1 or null, hi/lo colour it
+const lrow=(w,p,v,sub,i,cls)=>`<div class="srow ${cls??(p===null?"":p>=.8?"hi":p<.6?"lo":"")}">${UI.emblem(w)}<b>${WEEKS[w]||"Lecture "+w}</b><span class="v">${v}</span><div class="rb2"><i style="width:${Math.max(0,(p||0)*100)}%;--i:${i}"></i></div>${sub?`<small>${sub}</small>`:""}</div>`;
 // owner only: how everyone else is doing
 function othersBox(){
   const E=sync.everyone();
-  const rows=E.map(x=>{const acc=x.n?pct(x.ok,x.n):null,T=x.lastT&&tinfo(x.lastT.id);
-    return`<div class="orow"><div class="srow ${acc!==null&&acc<60?"lo":""}"><span>${esc(x.name)}</span><div class="rb"><i style="width:${acc||0}%"></i></div><span>${acc===null?"no answers yet":acc+"% right · "+x.n+" answers"}</span></div>
-    <p class="muted">${x.tests} test${x.tests===1?"":"s"} finished${T?` · last: ${esc(T.title)} ${+x.lastT.s||0}/${+x.lastT.n||0}`:""} · ${x.missed} open mistake${x.missed===1?"":"s"}${x.known?` · ${x.known} concepts known`:""}${x.lastDay?` · active ${esc(x.lastDay)}`:""}</p></div>`}).join("");
-  return`<section class="box"><h3>Everyone's progress</h3><div class="in">${rows||`<p class="muted">No other profiles yet. Friends add theirs with the profile button at the top.</p>`}<p class="muted" style="margin-top:10px">${sync.on()?"Live from the shared database.":"From this browser only. Friends' progress on their own devices shows up once sync works."} Only you see this.</p></div></section>`;
+  const rows=E.map((x,i)=>{const acc=x.n?pct(x.ok,x.n):null,T=x.lastT&&tinfo(x.lastT.id);
+    return`<div class="orow"><div class="srow ${acc===null?"":acc>=80?"hi":acc<60?"lo":""}">${avatar(x.name).replace('class="av"','class="av" ').replace("style=\"","style=\"grid-row:span 2;")}<b>${esc(x.name)}</b><span class="v">${acc===null?"–":acc+"%"}</span><div class="rb2"><i style="width:${acc||0}%;--i:${i}"></i></div>
+    <small>${x.n?`${x.n} answers · `:"No answers yet · "}${x.tests} test${x.tests===1?"":"s"} finished${T?` · last: ${esc(T.title)} ${+x.lastT.s||0}/${+x.lastT.n||0}`:""} · ${x.missed} open mistake${x.missed===1?"":"s"}${x.known?` · ${x.known} known`:""}${x.lastDay?` · active ${esc(x.lastDay)}`:""}</small></div></div>`}).join("");
+  return`<section class="box card rise"><h3>Everyone's progress</h3>${rows||`<p class="muted">No other profiles yet. Friends add theirs with the profile button.</p>`}<p class="muted foot">${sync.on()?"Live from the shared database.":"From this browser only. Friends' progress on their own devices shows up once sync works."} Only you see this.</p></section>`;
 }
 function drawS(){
   sumLine();
   const n=alog.length,ok=alog.filter(a=>a.ok).length,nk=L().filter(e=>known.includes(e[1])).length;
-  const runs=Object.values(scores).reduce((a,h)=>a+h.length,0);
-  const days=new Set(alog.map(a=>a.d));let streak=0;{const d=new Date();for(;;){const s=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;if(days.has(s)){streak++;d.setDate(d.getDate()-1)}else break}}
-  const tile=(l,v,s)=>`<div class="tile"><small>${l}</small><b>${v}</b><span>${s}</span></div>`;
-  const M=mastery(),mt=M.reduce((a,x)=>a+x.tot,0),mg=M.reduce((a,x)=>a+x.got,0),qT=M.reduce((a,x)=>a+x.qt,0),qM=M.reduce((a,x)=>a+x.qm,0);
-  const tiles=tile("Overall mastery",pct(mg,mt)+"%",`${mg} of ${mt} items`)+tile("Questions answered",n,`${days.size} study day${days.size===1?"":"s"}`)+tile("Accuracy",n?pct(ok,n)+"%":"–",`${ok} right · ${n-ok} wrong`)+tile("Concepts known",`${nk}/${L().length}`,`${pct(nk,L().length)}% of the log`)+tile("Questions mastered",`${qM}/${qT}`,"last answer right")+tile("Missed questions open",missed.length,"waiting in your log")+tile("Tests finished",runs,`streak: ${streak} day${streak===1?"":"s"}`);
-  // by lecture
+  const runs=Object.values(scores).reduce((a,h)=>a+h.length,0),days=new Set(alog.map(a=>a.d)),streak=streakN();
+  const M=mastery(),mt=M.reduce((a,x)=>a+x.tot,0),mg=M.reduce((a,x)=>a+x.got,0),qT=M.reduce((a,x)=>a+x.qt,0),qM=M.reduce((a,x)=>a+x.qm,0),mp=pct(mg,mt);
+  const num=(v,s="")=>`<b data-n="${v}" data-s="${s}">${v}${s}</b>`,tile=(l,v,s,i)=>`<div class="stt rise" style="--i:${i}"><small>${l}</small>${v}<span>${s}</span></div>`;
+  const tiles=`<div class="stt mast rise">${UI.ring(mg/Math.max(1,mt),104,12,`<span data-n="${mp}" data-s="%">${mp}%</span>`)}<div><b>Mastered</b><span>${mg} of ${mt} cards and questions</span></div></div>`
+    +tile("Accuracy",n?num(pct(ok,n),"%"):"<b>–</b>",`${ok} right, ${n-ok} wrong`,1)+tile("Answers",num(n),`on ${days.size} day${days.size===1?"":"s"}`,2)
+    +tile("Cards known",num(nk),`of ${L().length}`,3)+tile("Questions mastered",num(qM),`of ${qT}`,4)+tile("Missed, still open",num(missed.length),"waiting in Cards",5)+tile("Tests finished",num(runs),`${streak}-day streak`,6);
   const wk=Object.keys(WEEKS).map(Number).map(w=>{const xs=alog.filter(a=>a.w===w),k=xs.filter(a=>a.ok).length;return{w,n:xs.length,k,p:xs.length?k/xs.length:null}});
-  const byL=wk.map(x=>`<div class="srow ${x.p!==null&&x.p<.6?"lo":""}" title="Lecture ${x.w}: ${x.k} of ${x.n} right"><span>L${x.w} ${WEEKS[x.w]}</span><div class="rb"><i style="width:${x.p===null?0:x.p*100}%"></i></div><span>${x.n?pct(x.k,x.n)+"% · "+x.k+"/"+x.n:"no answers"}</span></div>`).join("");
   const weak=wk.filter(x=>x.n>=3).sort((a,b)=>a.p-b.p).slice(0,3).filter(x=>x.p<.8);
-  // last 14 days
-  const dd=[];for(let i=13;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);const s=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;const xs=alog.filter(a=>a.d===s);dd.push({s,lab:d.getDate()+"."+(d.getMonth()+1)+".",n:xs.length,k:xs.filter(a=>a.ok).length})}
+  const dd=[];for(let i=13;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);const s=ymd(d),xs=alog.filter(a=>a.d===s);dd.push({lab:d.getDate()+"."+(d.getMonth()+1)+".",n:xs.length,k:xs.filter(a=>a.ok).length})}
   const mx=Math.max(1,...dd.map(x=>x.n));
-  const cols=`<div class="cols">${dd.map(x=>`<div title="${x.lab}: ${x.n} answers, ${x.k} right"><i style="height:${x.n/mx*100}%"></i></div>`).join("")}</div><div class="cx">${dd.map(x=>`<span>${x.lab}</span>`).join("")}</div>`;
-  // test history
-  const ids=["drill",...TESTS.map(t=>t.id)];
-  const th=ids.map(id=>{const h=hist(id),T=tinfo(id);if(!h.length)return`<div class="trow"><span><b>${esc(T.title)}</b><br><span class="muted">not taken yet</span></span><span></span><span class="v muted">–</span></div>`;
-    const best=Math.max(...h.map(x=>x.s/x.n)),l=h[h.length-1];
-    return`<div class="trow"><span><b>${esc(T.title)}</b><br><span class="muted">${h.length} attempt${h.length>1?"s":""} · best ${pct(best,1)}%</span></span><span class="th" aria-label="Score history">${h.slice(-10).map(x=>`<i style="height:${Math.max(4,x.s/x.n*100)}%" title="${x.d}: ${x.s}/${x.n}${x.old?" (before the app)":""}"></i>`).join("")}</span><span class="v">${l.s}/${l.n}<br><span class="muted">${pct(l.s,l.n)}% last</span></span></div>`}).join("");
-  // most-missed questions
+  const th=["drill",...TESTS.map(t=>t.id)].map(id=>{const h=hist(id),T=tinfo(id);if(!h.length)return`<div class="trow"><span><b>${esc(T.title)}</b><br><span class="muted">not taken yet</span></span><span></span>${UI.ring(null,46,5,"–")}</div>`;
+    const best=Math.max(...h.map(x=>x.s/x.n));
+    return`<div class="trow"><span><b>${esc(T.title)}</b><br><span class="muted">${h.length} attempt${h.length>1?"s":""} · best ${Math.round(best*100)}%</span></span><span class="th" aria-label="Score history">${h.slice(-8).map(x=>`<i style="height:${Math.max(8,x.s/x.n*100)}%" title="${x.d}: ${x.s}/${x.n}${x.old?" (before the app)":""}"></i>`).join("")}</span>${scoreRing(id,46)}</div>`}).join("");
   const cnt={};alog.filter(a=>!a.ok&&a.r).forEach(a=>cnt[a.r]=(cnt[a.r]||0)+1);
   const top=Object.entries(cnt).filter(([r])=>getQ(r)).sort((a,b)=>b[1]-a[1]).slice(0,6);
   const cc={};alog.filter(a=>!a.ok&&a.c).forEach(a=>cc[a.c]=(cc[a.c]||0)+1);
   const topc=Object.entries(cc).sort((a,b)=>b[1]-a[1]).slice(0,6);
-  $("sapp").innerHTML=`<div class="sw"><div class="tiles">${tiles}</div>
-  ${n?"":`<p class="muted">No answers recorded in this app yet. Per-answer stats start counting from now: every answer in a test, the drill, a retry or an “I know this” quiz is saved in this browser.</p>`}
+  $("sapp").innerHTML=`<div class="wrap"><h1 class="lt" style="margin:0">Stats</h1><div class="tiles">${tiles}</div>
+  ${n?"":`<p class="muted">Every answer in a test, the drill, a retry or a card quiz counts from now on.</p>`}
+  <section class="box card rise" style="--i:4"><h3>Last 14 days</h3><div class="cols">${dd.map((x,i)=>`<div title="${x.lab}: ${x.n} answers, ${x.k} right"><i style="height:${x.n?Math.max(6,x.n/mx*100):0}%;--i:${i}"></i></div>`).join("")}</div><div class="cx">${dd.map(x=>`<span>${x.lab}</span>`).join("")}</div><p class="muted">${dd.reduce((a,x)=>a+x.n,0)} answers, ${dd[13].n} of them today.</p></section>
   ${isOwner(pid)?othersBox():""}
-  <section class="box"><h3>Overall learning by lecture</h3><div class="in">${M.map(x=>`<div class="srow wide" title="Lecture ${x.w}: ${x.ck}/${x.ct} concepts known, ${x.qm}/${x.qt} test questions mastered"><span>L${x.w} ${WEEKS[x.w]}</span><div class="rb"><i style="width:${x.tot?x.got/x.tot*100:0}%;background:${x.tot&&x.got/x.tot>=.8?"#2ea043":"#9a9a9a"}"></i></div><span>${pct(x.got,x.tot)}% · ${x.ck}/${x.ct} concepts · ${x.qm}/${x.qt} questions</span></div>`).join("")}<p class="muted" style="margin-top:10px">Mastery = concepts you've marked as known (passed the 3-question quiz) plus test questions whose last answer was right and that aren't in your missed list. Green = 80% or more.</p></div></section>
-  <div class="two"><section class="box"><h3>Accuracy by lecture</h3><div class="in">${byL}${weak.length?`<p class="muted" style="margin-top:10px">Weakest: ${weak.map(x=>`L${x.w} ${WEEKS[x.w]} (${pct(x.k,x.n)}%)`).join(", ")}. Red = under 60%.</p>`:`<p class="muted" style="margin-top:10px">Red bars = under 60% right.</p>`}</div></section>
-  <section class="box"><h3>Answers in the last 14 days</h3><div class="in">${cols}<p class="muted" style="margin-top:10px">${dd.reduce((a,x)=>a+x.n,0)} answers in 14 days · today ${dd[13].n}</p></div></section></div>
-  <div class="two"><section class="box"><h3>Test scores</h3><div class="in">${th}</div></section>
-  <section class="box"><h3>Most missed</h3><div class="in">${top.length||topc.length?`<ul class="ql">${top.map(([r,c])=>`<li><span>${getQ(r).t}</span><span>${c}×</span></li>`).join("")}${topc.map(([c,k])=>`<li><span>Concept quiz: ${esc(c)}</span><span>${k}×</span></li>`).join("")}</ul>`:`<p class="muted">Nothing missed yet.</p>`}</div></section></div>
-  ${sub!==BASE||imported()||!L().length?"":`<section class="box"><h3>Earlier results</h3><div class="in"><p class="muted">Took the tests before this app existed? Add those scores to your history: Diagnostic 15/30, Weeks 2–5 test 20/24 and round 2 16/24 (6 Dec). Only adds to this browser.</p><div class="nav" style="justify-content:flex-start;margin-top:10px"><button id="simport">Add my earlier scores</button></div></div></section>`}<button class="reset" id="sreset">Reset stats</button></div>`;
+  <div class="two"><section class="box card"><h3>Mastery by lecture</h3>${M.map((x,i)=>lrow(x.w,x.tot?x.got/x.tot:0,pct(x.got,x.tot)+"%",`${x.ck}/${x.ct} cards · ${x.qm}/${x.qt} questions`,i,x.tot&&x.got/x.tot>=.8?"hi":"")).join("")}<p class="muted foot">Cards you've marked as known, plus questions whose last answer was right. Green is 80% or more.</p></section>
+  <section class="box card"><h3>Accuracy by lecture</h3>${wk.map((x,i)=>lrow(x.w,x.p,x.n?pct(x.k,x.n)+"%":"–",x.n?`${x.k} of ${x.n} right`:"no answers yet",i)).join("")}<p class="muted foot">${weak.length?`Weakest: ${weak.map(x=>`${WEEKS[x.w]} (${pct(x.k,x.n)}%)`).join(", ")}. `:""}Red is under 60%.</p></section>
+  <section class="box card"><h3>Test scores</h3>${th}</section>
+  <section class="box card"><h3>Most missed</h3>${top.length||topc.length?`<ul class="ql">${top.map(([r,c])=>`<li><span>${getQ(r).t}</span><span>${c}×</span></li>`).join("")}${topc.map(([c,k])=>`<li><span>Card quiz: ${esc(c)}</span><span>${k}×</span></li>`).join("")}</ul>`:`<p class="muted">Nothing missed yet.</p>`}</section></div>
+  ${sub!==BASE||imported()||!L().length?"":`<section class="box card"><h3>Earlier results</h3><p class="muted">Took the tests before this app existed? Add those scores to your history: Diagnostic 15/30, Weeks 2–5 test 20/24 and round 2 16/24 (6 Dec).</p><div class="btns" style="margin-top:14px"><button class="btn sm" id="simport">Add my earlier scores</button></div></section>`}
+  <div class="btns"><button class="btn sm txt del" id="sreset">${ic("trash")}Reset stats</button></div></div>`;
 }
 
 /* ---------- Notes: only what you don't know yet ----------
-   Concepts still in "To learn" + questions in "Missed in tests", grouped by lecture. They drop out as you learn them. */
+   Concepts still in "To learn" + questions in "Missed", grouped by lecture. They drop out as you learn them. */
 let nopt=Object.assign({c:true,q:true,w:"all"},ld("cp-notes",{}));
 const txt=h=>new DOMParser().parseFromString(String(h).replace(/<br\s*\/?>/gi," "),"text/html").body.textContent.replace(/\s+/g," ").trim();
 function notesData(){
-  const cs=L().filter(e=>!known.includes(e[1])),qs=missed.map(getQ).filter(Boolean);
+  const cs=toLearn(),qs=missed.map(getQ).filter(Boolean);
   const ws=[...new Set([...cs.map(e=>e[0]),...qs.map(q=>q.w)])].sort((a,b)=>a-b);
   const w=nopt.w!=="all"&&ws.includes(+nopt.w)?+nopt.w:null;
   const gs=ws.filter(x=>w===null||x===w).map(x=>({w:x,cs:nopt.c?cs.filter(e=>e[0]===x):[],qs:nopt.q?qs.filter(q=>q.w===x):[]})).filter(g=>g.cs.length||g.qs.length);
@@ -343,18 +522,18 @@ function notesData(){
 const falseS=q=>q.s.filter(s=>!s[1]);
 function drawN(){
   sumLine();
-  const D=notesData();
-  const tools=`<div class="ntools"><label class="chk"><input type="checkbox" id="nc" ${nopt.c?"checked":""}> Concepts to learn <b>${D.cs.length}</b></label><label class="chk"><input type="checkbox" id="nq" ${nopt.q?"checked":""}> Missed questions <b>${D.qs.length}</b></label>
-  <select id="nw" aria-label="Lecture"><option value="all">All lectures</option>${D.ws.map(w=>`<option value="${w}" ${D.w===w?"selected":""}>Lecture ${w} · ${WEEKS[w]||""}</option>`).join("")}</select>
-  <span class="nsp"></span><button id="nprint" ${D.gs.length?"":"disabled"}>Print / PDF</button><button id="ndl" ${D.gs.length?"":"disabled"}>Download</button><button id="ncopy" ${D.gs.length?"":"disabled"}>Copy</button></div><p class="tag" id="nmsg" aria-live="polite"></p>`;
+  const D=notesData(),off=D.gs.length?"":"disabled";
+  const tools=`<div class="ntools"><div class="row"><label class="chk"><input type="checkbox" id="nc" ${nopt.c?"checked":""}><i>${ic("check")}</i>Cards to learn <b>${D.cs.length}</b></label><label class="chk"><input type="checkbox" id="nq" ${nopt.q?"checked":""}><i>${ic("check")}</i>Missed <b>${D.qs.length}</b></label>
+  <span class="sel"><select id="nw" aria-label="Lecture"><option value="all">All lectures</option>${D.ws.map(w=>`<option value="${w}" ${D.w===w?"selected":""}>${w} · ${WEEKS[w]||""}</option>`).join("")}</select></span></div>
+  <div class="row"><button class="pill" id="nprint" ${off}>${ic("print")}Print or PDF</button><button class="btn sm" style="background:var(--card);min-height:40px" id="ndl" ${off}>${ic("download")}Download</button><button class="btn sm" style="background:var(--card);min-height:40px" id="ncopy" ${off}>${ic("copy")}Copy</button></div><p class="muted" id="nmsg" aria-live="polite"></p></div>`;
   const con=e=>`<div class="nc"><h4>${e[1]}</h4><p>${e[4]}</p>${e[5]?`<p><span class="nk">Example</span>${e[5]}</p>`:""}${e[6]?`<p class="nh"><span class="nk">Remember it</span>${e[6]}</p>`:""}</div>`;
-  const que=q=>q.k==="mc"?`<div class="nq"><p class="nqq"><span class="nk">Missed question</span>${q.t}</p><p class="na">${q.o[0]}</p>${q.ex?`<p class="nx">${q.ex}</p>`:""}</div>`
-    :`<div class="nq"><p class="nqq"><span class="nk">Missed true/false</span>${q.t}</p><ul class="nf">${falseS(q).map(s=>`<li><s>${s[0]}</s>${s[2]?`<span class="na">${s[2]}</span>`:""}</li>`).join("")}</ul><p class="nx">${falseS(q).length===1?"That one is false; the rest are true.":"Those are false; the rest are true."}</p></div>`;
-  const body=D.gs.map(g=>`<section class="nl"><h3>Lecture ${g.w} · ${WEEKS[g.w]||""}</h3>${g.cs.map(con).join("")}${g.qs.map(que).join("")}</section>`).join("");
-  const empty=!D.cs.length&&!D.qs.length?(L().length?"Nothing left to note: every concept is marked as known and no test question is missed. Well done.":"Nothing to note yet. Take a test: every question you get wrong shows up here as a note with the right answer.")
-    :"Nothing selected. Tick concepts or missed questions above.";
-  $("napp").innerHTML=`<div class="sw">${tools}<article class="paper nsheet"><p class="tag">${esc(subjName())} · ${today()}</p><h2>What I still need to learn</h2>
-  <p class="muted">${D.gs.length?`${D.nc} concept${D.nc===1?"":"s"} · ${D.nq} missed question${D.nq===1?"":"s"}${D.w!==null?` · Lecture ${D.w} only`:""}. `:""}Only what you don't know yet: mark a concept as known or answer a question right and it leaves these notes.</p>
+  const que=q=>q.k==="mc"?`<div class="nq"><p class="nqq"><span class="nk">Missed</span>${q.t}</p><p class="na">${q.o[0]}</p>${q.ex?`<p class="nx">${q.ex}</p>`:""}</div>`
+    :`<div class="nq"><p class="nqq"><span class="nk">Missed</span>${q.t}</p><ul class="nf">${falseS(q).map(s=>`<li><s>${s[0]}</s>${s[2]?`<span class="na">${s[2]}</span>`:""}</li>`).join("")}</ul><p class="nx">${falseS(q).length===1?"That one is false; the rest are true.":"Those are false; the rest are true."}</p></div>`;
+  const body=D.gs.map(g=>`<section class="nl"><h3>${UI.emblem(g.w)}<span>${lecName(g.w)}</span></h3>${g.cs.map(con).join("")}${g.qs.map(que).join("")}</section>`).join("");
+  const empty=!D.cs.length&&!D.qs.length?(L().length?"Nothing left to note: every card is marked as known and no question is missed. Well done.":"Nothing to note yet. Take a test: every question you get wrong shows up here with the right answer.")
+    :"Nothing selected. Tick cards or missed questions above.";
+  $("napp").innerHTML=`<div class="wrap" style="max-width:860px;gap:20px"><h1 class="lt" style="margin:0">Notes</h1>${tools}<article class="card nsheet rise"><p class="date">${esc(subjName())} · ${today()}</p><h2>What I still need to learn</h2>
+  <p class="muted">${D.gs.length?`${D.nc} card${D.nc===1?"":"s"} and ${D.nq} missed question${D.nq===1?"":"s"}${D.w!==null?`, lecture ${D.w} only`:""}. `:""}Mark a card as known or answer a question right, and it leaves these notes.</p>
   ${body||`<p class="empty">${empty}</p>`}</article></div>`;
 }
 function notesText(){
@@ -371,17 +550,26 @@ function notesMsg(t){const m=$("nmsg");if(m)m.textContent=t}
 function downloadNotes(){
   const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([notesText()],{type:"text/markdown"}));
   a.download=`Notes - ${txt(subjName()).replace(/[\\/:*?"<>|]/g,"")} - ${today()}.md`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
-  notesMsg("Downloaded. Open it in any text editor, Notion or Obsidian.");
+  notesMsg("Downloaded. Open it in any text editor, Notion or Obsidian.");UI.toast("Notes downloaded","download");
 }
-function copyNotes(){
-  const t=notesText();
-  navigator.clipboard.writeText(t).then(()=>notesMsg("Copied."),()=>{notesMsg("Copy was blocked. Select and copy this instead:");const pre=document.createElement("pre");pre.style.whiteSpace="pre-wrap";pre.textContent=t;$("nmsg").after(pre)});
-}
+// copy, or show the text to copy by hand when the browser blocks it
+function copyText(t,msg,label){navigator.clipboard.writeText(t).then(()=>UI.toast(label||"Copied","copy"),()=>{msg.textContent="Copy was blocked. Select and copy this instead:";const pre=document.createElement("pre");pre.style.cssText="white-space:pre-wrap;text-align:left;user-select:text;-webkit-user-select:text";pre.textContent=t;msg.after(pre)})}
 document.addEventListener("change",ev=>{
-  const id=ev.target.id;if(!["nc","nq","nw"].includes(id))return;
+  const id=ev.target.id;
+  if(id==="sort"||id==="lec"){if(id==="lec")lf=ev.target.value;cur=null;drawList(true);drawDetail();return}
+  if(!["nc","nq","nw"].includes(id))return;
   if(id==="nc")nopt.c=ev.target.checked;if(id==="nq")nopt.q=ev.target.checked;if(id==="nw")nopt.w=ev.target.value;
-  sv("cp-notes",nopt);drawN();const el=$(id);el&&el.focus();
+  sv("cp-notes",nopt);
+  if(id==="nw"){drawN();return}
+  // let the tick finish its animation before the sheet below is rebuilt
+  setTimeout(()=>{if(tab==="notes"){drawN();const el=$(id);el&&el.focus({preventScroll:true})}},UI.still()?0:200);
 });
+
+/* ---------- appearance (this device only) ---------- */
+let theme=ld("cp-theme","auto");
+function setTheme(t){theme=t;sv("cp-theme",t);const r=document.documentElement;if(t==="auto")delete r.dataset.theme;else r.dataset.theme=t;
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m,i)=>{m.content=(t==="auto"?i===1:t==="dark")?"#06070c":"#eef0f6"})}
+setTheme(theme);
 
 /* ---------- events ---------- */
 function pick(it,el,src){
@@ -390,94 +578,115 @@ function pick(it,el,src){
   const k=+el.dataset.s,x=it.a.indexOf(k);x>=0?it.a.splice(x,1):it.a.push(k);return true;
 }
 document.addEventListener("click",ev=>{
-  const tb=ev.target.closest(".tabs button");if(tb){setTab(tb.dataset.tab);return}
-  // profiles
-  if(ev.target.closest("#who")){openProf();return}
-  if(ev.target.closest("#syncb")){sync.syncNow();return}
-  // subjects
-  if(ev.target.closest("#subj")){openSub();return}
+  if(!ev.target.closest||ev.target.closest("#hap"))return;
+  const btn=ev.target.closest("button"),onOv=ev.target.id==="ov";
+  // sheets first: they sit on top of everything
+  if(gm){
+    if(onOv){closeGm();return}
+    if(!btn)return;
+    if(btn.dataset.p!==undefined){const i=+btn.dataset.p;closeGm();jump(i);return}
+    if(btn.id==="gclose")closeGm();
+    if(btn.id==="gdeck"){const w=gm.w,all=[...items("learn",true),...items("known",true)].filter(x=>x.e[0]===w);closeGm();openDeck(all)}
+    if(btn.id==="gcards"){const w=gm.w;closeGm();lf=String(w);view=toLearn().some(e=>e[0]===w)?"learn":missed.some(r=>getQ(r).w===w)?"tests":"known";cur=null;$("q").value="";setTab("log")}
+    return;
+  }
   if(sm){
-    if(ev.target.id==="ov"){closeSub();return}
-    const sb=ev.target.closest("[data-sid]");if(sb){pickSubject(sb.dataset.sid);return}
-    const b=ev.target.closest("button");if(!b)return;
-    if(b.id==="sclose")closeSub();
-    if(b.id==="scopy")copyPrompt();
-    if(b.id==="sdl")downloadPrompt();
-    if(b.id==="sup")$("sfile").click();
-    if(b.id==="spaste"){smPaste=!smPaste;drawSub();if(smPaste)$("stext").focus()}
-    if(b.id==="sdel")removeSubject(b);
+    if(onOv){closeSub();return}
+    if(!btn)return;if(btn.dataset.sid){pickSubject(btn.dataset.sid);return}
+    if(btn.id==="sclose")closeSub();
+    if(btn.id==="scopy")copyPrompt();
+    if(btn.id==="sdl")downloadPrompt();
+    if(btn.id==="sup")$("sfile").click();
+    if(btn.id==="spaste"){smPaste=!smPaste;drawSub();if(smPaste)$("stext").focus()}
+    if(btn.id==="sdel")removeSubject(btn);
     return;
   }
   if(pm){
-    if(ev.target.id==="ov"){closeProf();return}
-    const pb=ev.target.closest("[data-pid]");if(pb){pickProfile(pb.dataset.pid);return}
-    const b=ev.target.closest("button");if(!b)return;
-    if(b.id==="pclose")closeProf();
-    if(b.id==="pwcancel"){pwFor=null;drawP()}
-    if(b.id==="pchg"){pwMode=true;drawP()}
-    if(b.id==="pwback"){pwMode=false;drawP()}
-    if(b.id==="pwrm")savePassword(true);
-    if(b.id==="pren")renameProfile();
-    if(b.id==="pdel")deleteProfile(b);
+    if(onOv){closeProf();return}
+    if(!btn)return;if(btn.dataset.pid){pickProfile(btn.dataset.pid);return}
+    if(btn.dataset.th){setTheme(btn.dataset.th);$("modal").querySelectorAll("[data-th]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.th===theme));thTo(true);return}
+    if(btn.id==="pclose")closeProf();
+    if(btn.id==="pback"){pwFor=null;pf=null;drawP()}
+    if(btn.id==="paddb"){pf="add";drawP()}
+    if(btn.id==="prenb"){pf="ren";drawP()}
+    if(btn.id==="pchg"){pf="pw";drawP()}
+    if(btn.id==="pwrm")savePassword(true);
+    if(btn.id==="pdel")deleteProfile(btn);
     return;
   }
-  // modal
-  if(mq&&ev.target.closest("#modal")){
-    const o=ev.target.closest(".opt");if(o&&!o.disabled){pick(mq.its[mq.k],o,mq.kind==="concept"?"concept":"retry");drawM();return}
-    const b=ev.target.closest("button");if(!b)return;
-    if(b.id==="qcheck"){const it=mq.its[mq.k];it.chk=true;logAns(it,"retry");drawM()}
-    if(b.id==="qnext"){mq.k++;if(mq.k>=mq.its.length)finishModal();drawM()}
-    if(b.id==="qcancel"){closeModal()}
-    if(b.id==="qclose"){const wasRetry=mq.kind==="retry";closeModal();if(wasRetry){draw()}}
-    if(b.id==="qmark"){const c=mq.key;closeModal();toggle(c)}
-    if(b.id==="qretry"){openModal("concept",mq.key)}
+  if(mq){
+    if(onOv){if(mq.k===0&&!mq.its[0].chk||mq.k>=mq.its.length)closeModal();return}
+    if(!btn)return;
+    if(btn.classList.contains("opt")){const it=mq.its[mq.k];if(!btn.disabled&&pick(it,btn,mq.kind==="concept"?"concept":"retry")){if(it.q.k==="tf")pickTF($("modal"),it,btn,"qcheck");else paintM(true)}return}
+    if(btn.id==="qcheck"){const it=mq.its[mq.k];it.chk=true;logAns(it,"retry");paintM(true)}
+    if(btn.id==="qnext"){mq.k++;if(mq.k>=mq.its.length)finishModal();drawM()}
+    if(btn.id==="qcancel"||btn.id==="qclose"||btn.id==="qclose2")closeModal();
+    if(btn.id==="qmark"){const c=mq.key;toggle(c);closeModal()}
+    if(btn.id==="qretry")openModal("concept",mq.key);
     return;
   }
-  // log
-  const sb=ev.target.closest(".seg button");if(sb){view=sb.dataset.v;cur=null;$("app").classList.remove("open");draw();return}
-  const li=ev.target.closest("#list .item");if(li){cur=view==="tests"?li.dataset.i:+li.dataset.i;$("app").classList.add("open");draw();$("detail").scrollTop=0;return}
-  // tests list
-  const ti=ev.target.closest("#tlist .item");if(ti){tsel=ti.dataset.t;sv("cp-tsel",tsel);tview=run&&run.id===tsel&&!run.done?"run":"intro";$("tapp").classList.add("open");drawT();$("tdetail").scrollTop=0;return}
-  // running test
-  if(run&&ev.target.closest("#tdetail")){
-    const o=ev.target.closest(".opt");if(o&&!o.disabled){if(pick(run.its[run.cur],o,run.id)){saveAll();drawRun()}return}
-    const p=ev.target.closest(".pd");if(p){run.cur=+p.dataset.p;drawRun();return}
-  }
-  const b=ev.target.closest("button");if(!b)return;
-  switch(b.id){
-    case"kn":{const c=LOG[cur][1];if(known.includes(c)||!QZ[c])toggle(c);else openModal("concept",c);break}
+  if(!btn||btn.disabled)return;
+  if(btn.closest("#dock")){const t=btn.dataset.tab;UI.tap();
+    if(t===tab){const s=scr(t);if(s.classList.contains("open")&&!wide())UI.pop(s);else scroller(t).scrollTo({top:0,behavior:UI.still()?"auto":"smooth"})}else setTab(t);return}
+  if(btn.dataset.go){setTab(btn.dataset.go);return}
+  if(btn.dataset.lw!==undefined){openLec(+btn.dataset.lw);return}
+  if(btn.dataset.v&&btn.closest("#seg")){setView(btn.dataset.v);return}
+  if(btn.dataset.i!==undefined&&btn.closest("#list")){select(view==="tests"?btn.dataset.i:+btn.dataset.i,wide()?1:0);UI.enter($("detail"));UI.push(scr("log"));return}
+  if(btn.dataset.t){pickTest(btn.dataset.t);UI.enter($("tdetail"));return}
+  if(tview==="run"&&run&&btn.classList.contains("opt")&&btn.closest("#rs")){const it=run.its[run.cur];if(pick(it,btn,run.id)){if(it.q.k==="tf"){pickTF($("rs"),it,btn,"tcheck");saveAll()}else answerRun()}return}
+  switch(btn.id){
+    case"who":openProf();break;
+    case"syncb":sync.syncNow().then(()=>{const t=$("sync").textContent;UI.toast(t.replace(/^✓ /,"")||"Synced",t.startsWith("✓")?"check":"alert")});break;
+    case"subj":openSub();break;
+    case"hresume":case"tresume":openRun();break;
+    case"hdrill":startRun("drill");break;
+    case"hfirst":startRun(TESTS[0].id);break;
+    case"hdeck":openDeck(items(toLearn().length?"learn":"tests",true));break;
+    case"flip":{const es=items(),p=es.findIndex(x=>x.id===cur);openDeck(p>0&&wide()?[...es.slice(p),...es.slice(0,p)]:es);break}
+    case"dx":closeDeck();break;
+    case"dprev":dkPrev();break;
+    case"dnext":dkNext(-1);break;
+    case"dflip":dkFlip();break;
+    case"dknow":{const x=dkAt(0);if(x.q)openModal("retry",x.id);else if(QZ[x.e[1]]&&QZ[x.e[1]].length)openModal("concept",x.e[1]);else{toggle(x.e[1]);dkCheck()}break}
+    case"kn":{const c=LOG[cur][1];if(known.includes(c)||!QZ[c]||!QZ[c].length)toggle(c);else openModal("concept",c);break}
     case"retry":openModal("retry",cur);break;
     case"prev":go(-1);break;
     case"next":go(1);break;
-    case"back":$("app").classList.remove("open");break;
-    case"tback":$("tapp").classList.remove("open");tview="intro";drawT();break;
+    case"back":UI.pop(scr("log"));break;
+    case"tback":UI.pop(scr("tests"));break;
     case"tstart":startRun(tsel);break;
-    case"tresume":tview="run";drawT();break;
-    case"tcheck":{const it=run.its[run.cur];it.chk=true;logAns(it,run.id);saveAll();drawRun();break}
-    case"tnext":{const nx=run.its.findIndex((x,i)=>i>run.cur&&!x.chk);run.cur=nx>=0?nx:run.its.findIndex(x=>!x.chk);saveAll();drawRun();$("tdetail").scrollTop=0;break}
-    case"tprev":run.cur--;drawRun();break;
+    case"rx":closeRun();break;
+    case"rmap":openMap();break;
+    case"tcheck":{const it=run.its[run.cur];it.chk=true;logAns(it,run.id);answerRun();break}
+    case"tnext":case"tskip":jump(nextOpen());break;
+    case"tprev":jump(run.cur-1);break;
     case"tfin":finishRun();break;
     case"tagain":startRun(run.id);break;
-    case"simport":Object.entries(PAST).forEach(([id,h])=>{scores[id]=[...h,...(scores[id]||[])]});saveAll();drawS();break;
-    case"sreset":if(b.dataset.c){alog.forEach(a=>{if((a.v||dev)===dev)sync.ans(a.d)});alog=[];scores={};resetAt=Date.now();saveAll();drawS()}else{b.dataset.c=1;b.textContent="Click again to erase all stats (log and known marks stay)"}break;
-    case"tgolog":view="tests";cur=null;setTab("log");break;
+    case"simport":Object.entries(PAST).forEach(([id,h])=>{scores[id]=[...h,...(scores[id]||[])]});saveAll();drawS();UI.toast("Earlier scores added");break;
+    case"sreset":if(btn.dataset.c){alog.forEach(a=>{if((a.v||dev)===dev)sync.ans(a.d)});alog=[];scores={};resetAt=Date.now();saveAll();drawS();UI.toast("Stats erased","trash")}else{btn.dataset.c=1;btn.lastChild.textContent="Tap again to erase all stats. Cards and missed questions stay."}break;
+    case"tgolog":closeRun();view="tests";lf="";cur=null;$("q").value="";setTab("log");break;
     case"nprint":window.print();break;
     case"ndl":downloadNotes();break;
-    case"ncopy":copyNotes();break;
-    case"tcopy":{const t=summary(),m=$("tcmsg");navigator.clipboard.writeText(t).then(()=>m.textContent="Copied. Paste it into the chat.",()=>{m.textContent="Copy was blocked. Select and copy this instead:";const pre=document.createElement("pre");pre.style.whiteSpace="pre-wrap";pre.textContent=t;m.after(pre)});break}
+    case"ncopy":copyText(notesText(),$("nmsg"),"Notes copied");break;
+    case"tcopy":copyText(summary(),$("tcmsg"),"Results copied");break;
   }
 });
-$("q").addEventListener("input",()=>{cur=null;draw()});
-$("sort").addEventListener("change",()=>{cur=null;draw()});
+function setView(v){if(v===view)return;view=v;cur=null;UI.tap();drawList(true);drawDetail()}
+$("q").addEventListener("input",()=>{cur=null;drawList();drawDetail()});
+document.addEventListener("scroll",ev=>{const s=ev.target;if(s.classList&&s.classList.contains("scroll")&&s===scroller(tab))document.body.classList.toggle("scrolled",s.scrollTop>12)},true);
 document.addEventListener("keydown",ev=>{
-  if(sm){if(ev.key==="Escape")closeSub();return}
-  if(pm){if(ev.key==="Escape")closeProf();return}
-  if(mq){if(ev.key==="Escape")closeModal();return}
-  if(ev.target.closest("input,select"))return;
-  if(tab==="log"){if(ev.key==="ArrowDown"||ev.key==="ArrowRight"){ev.preventDefault();go(1)}if(ev.key==="ArrowUp"||ev.key==="ArrowLeft"){ev.preventDefault();go(-1)}return}
-  if(run&&!run.done&&tview==="run"&&run.id===tsel){const it=run.its[run.cur],k="12345".indexOf(ev.key);
-    if(k>=0&&!it.chk&&k<it.ord.length){const el=document.querySelectorAll("#tdetail .opt")[k];el&&el.click()}
-    if(ev.key==="Enter"&&!ev.target.closest("button")){const b=$("tcheck")||$("tnext")||$("tfin");b&&!b.disabled&&b.click()}}
+  if(ev.key==="Escape"){if(gm)closeGm();else if(sm)closeSub();else if(pm)closeProf();else if(mq)closeModal();else if(tview==="run")closeRun();else if(dk)closeDeck();return}
+  if(gm||sm||pm||ev.target.closest("input,select,textarea"))return;
+  const root=mq?$("modal"):tview==="run"?$("rs").lastElementChild:null;
+  if(root){
+    const it=mq?mq.its[mq.k]:run&&!run.done?run.its[run.cur]:null;if(!it)return;const k="123456".indexOf(ev.key);
+    if(k>=0&&!it.chk&&k<it.ord.length){const el=root.querySelectorAll(".opt")[k];el&&el.click()}
+    if(ev.key==="Enter"&&!ev.target.closest("button")){const b=mq?$("qcheck")||$("qnext"):$("tcheck")||$("tnext")||$("tfin");b&&!b.disabled&&b.click()}
+    if(!mq&&ev.key==="ArrowLeft")jump(run.cur-1);
+    return;
+  }
+  if(dk){if(ev.key==="ArrowRight")dkNext(-1);else if(ev.key==="ArrowLeft")dkPrev();else if(ev.key===" "||ev.key==="ArrowUp"||ev.key==="ArrowDown"){ev.preventDefault();dkFlip()}return}
+  if(tab==="log"){if(ev.key==="ArrowDown"||ev.key==="ArrowRight"){ev.preventDefault();go(1)}if(ev.key==="ArrowUp"||ev.key==="ArrowLeft"){ev.preventDefault();go(-1)}}
 });
 /* ---------- sync (falls back to this browser only) ----------
    Backend: on GitHub Pages / locally, the shared Firebase Firestore collection "cp" (everyone with the link shares the
@@ -491,7 +700,7 @@ const sync=(()=>{
   let central=false;
   let col=null,busy=false,again=false,pend=false,ppend=false,timer=null,live=false,othersKey="",last=null,eKey="",subSeen=false,subErr="";
   const days=new Set(),spend=new Set();
-  const st=t=>{$("sync").textContent=t;const b=$("syncb");b.title=(t||"Sync")+" · click to save and load everything now";b.dataset.s=t.startsWith("✓")?"ok":t.endsWith("…")?"busy":"off"};
+  const st=t=>{$("sync").textContent=t;const b=$("syncb");b.title=(t||"Sync")+" · press to save and load everything now";b.dataset.s=t.startsWith("✓")?"ok":t.endsWith("…")?"busy":"off"};
   const own=a=>(a.v||dev)===dev;
   const fresh=a=>(a.t||0)>=resetAt;
   const scope=(id,s=sub)=>s===BASE?id:id+"~"+s;
@@ -529,8 +738,8 @@ const sync=(()=>{
   async function switchTo(id,s=sub){
     await settle();
     if(s!==sub){useSubject(s);sv("cp-subject",sub);tsel="drill";sv("cp-tsel",tsel);if(mq)closeModal()}
-    pid=id;sv("cp-profile",pid);loadState();othersKey="";eKey="";view="learn";cur=null;tview=run&&run.id===tsel&&!run.done?"run":"intro";
-    $("app").classList.remove("open");$("tapp").classList.remove("open");redraw();
+    pid=id;sv("cp-profile",pid);loadState();othersKey="";eKey="";view="learn";cur=null;lf="";if(tview==="run"){tview="intro";UI.cover.hide()}if(dk){dk=null;UI.cover.hide()}
+    UI.pop(scr("log"),true);UI.pop(scr("tests"),true);redraw();UI.enter(scr(tab));
     if(!isOpen(pid))openProf();
     if(!col)return;
     try{st("Syncing…");const s=await col.doc(pdoc()).get();reconcile(s.exists?s.data()||{}:null);if(last)onSnap(last);await flush()}catch(e){st("Not synced, will retry")}
@@ -539,7 +748,10 @@ const sync=(()=>{
   // run is stored as a JSON string (Firestore rejects arrays inside arrays, which true/false questions contain)
   const runOf=v=>{if(typeof v==="string"){try{v=JSON.parse(v)}catch(e){v=null}}return v&&typeof v==="object"&&Array.isArray(v.its)?v:null};
   const sortA=()=>{alog=alog.filter(fresh).map((a,i)=>[a,i]).sort((x,y)=>(x[0].t||0)-(y[0].t||0)||x[1]-y[1]).map(x=>x[0])};
-  function redraw(){if(tab==="log")draw();else if(tab==="tests"){if(!run||run.id!==tsel)tview="intro";drawT()}else if(tab==="notes")drawN();else drawS()}
+  function redraw(){ // new data from elsewhere: refresh what is on screen without replaying entrances
+    if(tview==="run"){if(run&&run.id===tsel){if($("rs"))drawRun(0)}else closeRun()}else drawTab();
+    if(tab!=="tests"||tview==="run")sumLine();
+  }
   function adopt(p){
     known=Array.isArray(p.known)?p.known:[];missed=(Array.isArray(p.missed)?p.missed:[]).filter(r=>getQ(r));
     scores=p.scores&&typeof p.scores==="object"?p.scores:{};run=runOf(p.run);resetAt=+p.resetAt||0;at=+p.at||0;
@@ -571,7 +783,7 @@ const sync=(()=>{
     }
     others=others.filter(a=>a&&typeof a==="object"&&fresh(a));
     const k=JSON.stringify(others);
-    if(k!==othersKey){othersKey=k;alog=[...alog.filter(own),...others];sortA();sv(K("cp-answers"),alog);if(!mq&&tab==="stats")drawS()}
+    if(k!==othersKey){othersKey=k;alog=[...alog.filter(own),...others];sortA();sv(K("cp-answers"),alog);if(!mq&&(tab==="stats"||tab==="home"))drawTab()}
     // first answer from the server: send up subjects added on this device while offline
     if(!s.metadata.fromCache&&!subSeen){subSeen=true;for(const id in subjects){const r=subjects[id];if(!remote.has(id)||(last.docs.find(d=>d.id==="subj-"+id)?.data()?.at||0)<(+r.at||0))spend.add(id)}if(spend.size)later()}
     if(!s.metadata.fromCache&&!live){live=true;if(!busy&&!pend&&!days.size)st("✓ Synced")}
@@ -645,71 +857,69 @@ const sync=(()=>{
 const OWNER_PASS="heslo";
 const hashPw=async(id,s)=>{if(!(window.crypto&&crypto.subtle))throw new Error("nocrypto");const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode("cp:"+id+":"+s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")};
 async function passOk(id,s){const p=profiles.find(x=>x.id===id)||{};if(p.pw)return(await hashPw(id,s))===p.pw;if(p.log)return s===OWNER_PASS;return true}
-let pm=false,mustPick=false,pwFor=null,pwMode=false;
+let pm=false,mustPick=false,pwFor=null,pf=null,thTo=()=>{};   // pf = open form: null | "add" | "ren" | "pw"
 function openProf(){
-  if(mq)return;if(sm)closeSub();pm=true;pwFor=null;pwMode=false;mustPick=!isOpen(pid);
-  $("ov").hidden=false;$("ov").classList.toggle("lock",mustPick);drawP();
-  const f=$("modal").querySelector(".opt.right:not(:disabled)")||$("modal").querySelector(".opt");f&&f.focus();
+  if(mq)return;if(sm)closeSub();if(gm)closeGm();pm=true;pwFor=null;pf=null;mustPick=!isOpen(pid);
+  UI.sheet.dismiss=closeProf;drawP();
 }
-function closeProf(){if(mustPick)return;pm=false;pwFor=null;pwMode=false;$("ov").hidden=true;$("ov").classList.remove("lock");sv("cp-profile",pid);$("who").focus()}
+function closeProf(){if(mustPick)return;pm=false;pwFor=null;pf=null;UI.sheet.hide();sv("cp-profile",pid);$("who").focus({preventScroll:true})}
+const fRow=(id,icn,t,cls="")=>`<button id="${id}" class="${cls}"><span class="gi">${ic(icn)}</span><span class="t">${t}</span></button>`;
 function drawP(){
-  const cp=profiles.find(p=>p.id===pid)||{};
-  const tag=p=>p.id===pid&&!mustPick?'<span class="tf ist">Current</span>':isLocked(p.id)?'<span class="tf lockt">Password</span>':"";
-  let form,msg;
-  if(pwFor){
-    form=`<form class="padd" id="ppw"><input id="ppass" type="password" placeholder="Password for ${esc((profiles.find(p=>p.id===pwFor)||{}).name||"")}" aria-label="Password" autocomplete="current-password"><button class="mb pri" type="submit">Open</button><button class="mb" type="button" id="pwcancel">Cancel</button></form>`;
-    msg="This profile is locked. Enter its password to open it.";
-  }else if(pwMode){
-    const has=isLocked(pid);
-    form=`<form class="padd pset" id="pset">${has?`<input id="pold" type="password" placeholder="Current password" aria-label="Current password" autocomplete="current-password">`:""}<input id="pnew" type="password" placeholder="New password" aria-label="New password" autocomplete="new-password"><input id="pnew2" type="password" placeholder="New password again" aria-label="Repeat new password" autocomplete="new-password"><button class="mb pri" type="submit">Save password</button>${has&&!cp.log?'<button class="mb" type="button" id="pwrm">Remove password</button>':""}<button class="mb" type="button" id="pwback">Cancel</button></form>`;
-    msg=`${has?"Change":"Set"} the password for “${esc(cp.name||"")}”. Everyone opening this profile will need it.`;
+  const cp=profiles.find(p=>p.id===pid)||{},row=p=>`<button data-pid="${p.id}">${avatar(p.name,p.id)}<span class="t">${esc(p.name)}</span>${p.id===pid&&!mustPick?ic("check").replace('class="ic"','class="ic cur"'):isLocked(p.id)?ic("lock"):""}</button>`;
+  let h;
+  const face=(p,t)=>`<div class="pface">${avatar(p.name,p.id)}<h2 id="mq">${t}</h2></div>`,foot=`<p class="msg" id="pmsg" aria-live="polite"></p>`,back='<button class="btn" type="button" id="pback">Cancel</button>';
+  if(pwFor){const p=profiles.find(x=>x.id===pwFor)||{name:""};
+    h=`${face(p,esc(p.name))}<form class="fld" id="ppw"><input id="ppass" type="password" placeholder="Password" aria-label="Password" autocomplete="current-password"><div class="btns">${back}<button class="btn pri" type="submit">Open</button></div></form>${foot}`;
+  }else if(pf==="pw"){const has=isLocked(pid);
+    h=`${face(cp,has?"Change password":"Set a password")}<form class="fld" id="pset">${has?`<input id="pold" type="password" placeholder="Current password" aria-label="Current password" autocomplete="current-password">`:""}<input id="pnew" type="password" placeholder="New password" aria-label="New password" autocomplete="new-password"><input id="pnew2" type="password" placeholder="New password again" aria-label="Repeat new password" autocomplete="new-password"><div class="btns">${back}<button class="btn pri" type="submit">Save password</button></div>${has&&!cp.log?'<button class="btn txt del" type="button" id="pwrm">Remove password</button>':""}</form><p class="msg" id="pmsg" aria-live="polite">Everyone opening “${esc(cp.name||"")}” will need it.</p>`;
+  }else if(pf){const add=pf==="add";
+    h=`${add?`<div class="mt"><h2 id="mq">New profile</h2></div>`:face(cp,"Rename profile")}<form class="fld" id="${add?"padd":"pren"}"><input id="pname" maxlength="30" placeholder="Name" aria-label="Profile name" autocomplete="off" value="${add?"":esc(cp.name||"")}"><div class="btns">${back}<button class="btn pri" type="submit">${add?"Add profile":"Save"}</button></div></form>${foot}`;
   }else{
-    form=`<form class="padd" id="padd"><input id="pname" maxlength="30" placeholder="Name" aria-label="Profile name" autocomplete="off"><button class="mb pri" type="submit">Add profile</button>${mustPick?"":`<button class="mb" type="button" id="pren">Rename current</button><button class="mb" type="button" id="pchg">${isLocked(pid)?"Change password":"Set password"}</button>`}</form>`;
-    msg=mustPick?"Pick your profile. Locked ones need their password.":"Each profile has its own known concepts, missed questions, test scores and stats."+(sync.on()?sync.central()?" Saved online: open the same link on any device and pick your profile.":" Profiles sync across your devices.":"");
+    h=`<div class="mt"><h2 id="mq">Who's studying?</h2>${mustPick?"":xBtn("pclose")}</div><div class="grp">${profiles.map(row).join("")}${fRow("paddb","plus","Add profile")}</div>`;
+    if(!mustPick)h+=`<p class="gh">Appearance</p><div class="seg" id="thseg" style="margin:0"><i class="lens" hidden></i>${[["auto","Auto"],["light","Light"],["dark","Dark"]].map(([k,l])=>`<button data-th="${k}" aria-pressed="${theme===k}">${l}</button>`).join("")}</div>
+    <p class="gh">${esc(cp.name||"")}</p><div class="grp">${fRow("prenb","pencil","Rename")}${fRow("pchg","key",isLocked(pid)?"Change password":"Set a password")}${profiles.length>1&&!isOwner(pid)?fRow("pdel","trash",`Delete “${esc(pname())}”`,"del"):""}</div>`;
+    h+=`<p class="msg" id="pmsg" aria-live="polite">${mustPick?"Pick your profile. Locked ones need their password.":"Each profile has its own known cards, missed questions, scores and stats."+(sync.on()?sync.central()?" Saved online: open the same link on any device and pick your profile.":" Profiles sync across your devices.":"")}</p>`;
   }
-  const canDel=!mustPick&&!pwFor&&!pwMode&&profiles.length>1&&!isOwner(pid);
-  $("modal").innerHTML=`<div class="mt"><span>Profiles</span></div><p class="qt" id="mq">Who's studying?</p>
-  <div class="opts">${profiles.map(p=>`<button class="opt${p.id===pid&&!mustPick?" right":""}" data-pid="${p.id}"><span class="t">${esc(p.name)}</span>${tag(p)}</button>`).join("")}</div>
-  ${form}
-  <p class="msg" id="pmsg" aria-live="polite">${msg}</p>
-  <div class="mf">${canDel?`<button class="mb" id="pdel">Delete “${esc(pname())}”</button>`:"<span></span>"}${mustPick?"":'<button class="mb" id="pclose">Done</button>'}</div>`;
-  const f=$("ppass")||$("pold")||$("pnew");f&&f.focus();
+  sheetShow(h,mustPick);
+  const s=$("thseg");if(s){thTo=UI.lens(s,()=>s.querySelector("[aria-pressed=true]"),b=>b.click());thTo(false)}
+  const f=$("ppass")||$("pold")||$("pnew")||$("pname");f&&f.focus({preventScroll:true});
 }
+const pShake=id=>{const e=$(id);UI.anim(e,[{transform:"none"},{transform:"translateX(-11px)"},{transform:"translateX(9px)"},{transform:"translateX(-6px)"},{transform:"none"}],{duration:420,easing:"ease-in-out"});e.focus({preventScroll:true});UI.tap()};
 function pickProfile(id){
   if(id===pid&&isOpen(id)){mustPick=false;closeProf();return}
-  if(!isOpen(id)){pwFor=id;pwMode=false;drawP();return}
+  if(!isOpen(id)){pwFor=id;pf=null;drawP();return}
   mustPick=false;closeProf();unlocked=null;sv("cp-unlocked",null);sync.switchTo(id);
 }
 async function checkPass(){
   const id=pwFor;let ok=false;
   try{ok=await passOk(id,$("ppass").value)}catch(e){$("pmsg").textContent="Passwords need the https site.";return}
-  if(!ok){$("pmsg").textContent="Wrong password.";$("ppass").value="";$("ppass").focus();return}
+  if(!ok){$("pmsg").textContent="Wrong password.";$("ppass").value="";pShake("ppass");return}
   unlocked=id;sv("cp-unlocked",id);mustPick=false;closeProf();if(id!==pid)sync.switchTo(id);else sumLine();
 }
 async function savePassword(remove){
   const p=profiles.find(x=>x.id===pid),m=$("pmsg");if(!p)return;
   try{
-    if(isLocked(pid)&&!(await passOk(pid,$("pold").value))){m.textContent="The current password is wrong.";$("pold").value="";$("pold").focus();return}
+    if(isLocked(pid)&&!(await passOk(pid,$("pold").value))){m.textContent="The current password is wrong.";$("pold").value="";pShake("pold");return}
     if(remove){if(p.log)return;profiles=profiles.map(x=>x.id===pid?{id:x.id,name:x.name}:x)}
     else{
       const a=$("pnew").value,b=$("pnew2").value;
-      if(a.length<4){m.textContent="Use at least 4 characters.";$("pnew").focus();return}
-      if(a!==b){m.textContent="The two new passwords don't match.";$("pnew2").value="";$("pnew2").focus();return}
+      if(a.length<4){m.textContent="Use at least 4 characters.";pShake("pnew");return}
+      if(a!==b){m.textContent="The two new passwords don't match.";$("pnew2").value="";pShake("pnew2");return}
       const h=await hashPw(pid,a);profiles=profiles.map(x=>x.id===pid?{...x,pw:h}:x);
     }
-    unlocked=pid;sv("cp-unlocked",pid);saveProfiles();pwMode=false;drawP();$("pmsg").textContent=remove?"Password removed.":"Password saved.";
+    unlocked=pid;sv("cp-unlocked",pid);saveProfiles();pf=null;drawP();UI.toast(remove?"Password removed":"Password saved","lock");
   }catch(e){m.textContent="Passwords need the https site."}
 }
 function addProfile(){
-  const n=$("pname").value.trim().slice(0,30);if(!n){$("pmsg").textContent="Type a name first.";$("pname").focus();return}
+  const n=$("pname").value.trim().slice(0,30);if(!n){$("pmsg").textContent="Type a name first.";pShake("pname");return}
   const id="p"+Math.random().toString(36).slice(2,8);profiles.push({id,name:n});saveProfiles();mustPick=false;closeProf();unlocked=null;sv("cp-unlocked",null);sync.switchTo(id);
 }
 function renameProfile(){
-  const n=$("pname").value.trim().slice(0,30);if(!n){$("pmsg").textContent="Type the new name in the field, then press Rename.";$("pname").focus();return}
-  profiles=profiles.map(p=>p.id===pid?{...p,name:n}:p);saveProfiles();sumLine();drawP();
+  const n=$("pname").value.trim().slice(0,30);if(!n){$("pmsg").textContent="Type a name first.";pShake("pname");return}
+  profiles=profiles.map(p=>p.id===pid?{...p,name:n}:p);saveProfiles();sumLine();pf=null;drawP();
 }
 function deleteProfile(b){
-  if(!b.dataset.c){b.dataset.c=1;b.textContent=`Click again to delete “${pname()}” and its progress`;return}
+  if(!b.dataset.c){b.dataset.c=1;b.querySelector(".t").textContent=`Tap again to delete “${pname()}” and all its progress`;return}
   if(profiles.length<2||isOwner(pid))return;
   const gone=pid;[BASE,...Object.keys(subjects)].forEach(s=>["cp-mistakes-known","cp-missed","cp-scores","cp-run","cp-answers","cp-at","cp-reset","cp-synced"].forEach(k=>{try{localStorage.removeItem(KS(gone,s,k))}catch(e){}}));
   profiles=profiles.filter(p=>p.id!==gone);saveProfiles();unlocked=null;sv("cp-unlocked",null);closeProf();sync.switchTo(profiles[0].id).then(()=>sync.wipe(gone));
@@ -781,23 +991,23 @@ RULES
 - Write everything in the language of the materials. Stick to the materials, and keep explanations short and accurate.
 - Updating an earlier file: keep the same "name", keep every existing test id and question in its place, and add new questions only at the END of a test (saved progress points at question positions).`;
 let sm=false,smPaste=false;
-function openSub(){if(mq||pm)return;sm=true;smPaste=false;$("ov").hidden=false;drawSub();const f=$("modal").querySelector(".opt.right")||$("modal").querySelector(".opt");f&&f.focus()}
-function closeSub(){sm=false;$("ov").hidden=true;$("subj").focus()}
+function openSub(){if(mq||pm)return;if(gm)closeGm();sm=true;smPaste=false;UI.sheet.dismiss=closeSub;drawSub()}
+function closeSub(){sm=false;UI.sheet.hide();$("subj").focus({preventScroll:true})}
 function subInfo(id){
   if(id===BASE)return`${CP_BASE.tests.length} tests · built in`;
   try{const d=JSON.parse(subjects[id].json),n=d.tests.reduce((a,t)=>a+t.questions.length,0);return`${d.tests.length} test${d.tests.length===1?"":"s"} · ${n} questions · ${d.concepts.length} concepts`}catch(e){return""}
 }
 function drawSub(msg,err){
   const r=subjects[sub],canDel=sub!==BASE&&r&&(isOwner(pid)||r.by===pid);
-  $("modal").innerHTML=`<div class="mt"><span>Subjects</span></div><p class="qt" id="mq">What are you studying?</p>
-  <div class="opts">${subjList().map(x=>`<button class="opt${x.id===sub?" right":""}" data-sid="${x.id}"><span class="t">${esc(x.name)}<small>${subInfo(x.id)}</small></span>${x.id===sub?'<span class="tf ist">Current</span>':""}</button>`).join("")}</div>
-  <div class="sadd"><h3>Add a subject</h3><ol><li>Download the instructions file for Claude.</li><li>In a new chat with Claude, attach it together with all the materials for the subject (slides, readings, notes) and send. You don't need to type anything: Claude makes a <b>.json</b> file with concepts and practice tests.</li><li>Upload that file here. Everyone using the app gets the subject, and each profile keeps its own progress in it.</li></ol>
-  <div class="sbtns"><button class="mb" id="sdl">1. Download instructions for Claude</button><button class="mb pri" id="sup">3. Upload subject file</button></div>
-  <div class="sbtns smore"><button class="mb" id="scopy">Copy them as text instead</button><button class="mb" id="spaste" aria-expanded="${smPaste}">Paste JSON instead</button></div>
-  <input type="file" id="sfile" accept=".json,.txt,application/json,text/plain" hidden>
-  ${smPaste?`<form class="padd" id="spf"><textarea id="stext" placeholder="Paste Claude's JSON here" aria-label="Subject JSON" spellcheck="false"></textarea><button class="mb pri" type="submit">Load subject</button></form>`:""}</div>
+  sheetShow(`<div class="mt"><h2 id="mq">What are you studying?</h2>${xBtn("sclose")}</div>
+  <div class="grp">${subjList().map(x=>`<button data-sid="${x.id}">${UI.emblem(subjW(x.id))}<span class="t">${esc(x.name)}<small>${subInfo(x.id)}</small></span>${x.id===sub?ic("check").replace('class="ic"','class="ic cur"'):""}</button>`).join("")}</div>
   <p class="msg${err?" err":""}" id="smsg" aria-live="polite">${msg?esc(msg):""}</p>
-  <div class="mf">${canDel?`<button class="mb" id="sdel">Remove “${esc(subjName())}”</button>`:"<span></span>"}<button class="mb" id="sclose">Done</button></div>`;
+  <p class="gh">Add a subject</p><div class="sadd"><ol class="steps"><li>Download the instructions file for Claude.</li><li><span>Attach it in a new chat with Claude, together with all your slides, readings and notes, and send. You don't need to type anything: Claude makes a <b>.json</b> file.</span></li><li>Upload that file here. Everyone using the app gets the subject, and each profile keeps its own progress in it.</li></ol>
+  <div class="btns"><button class="btn sm" id="sdl">${ic("download")}Instructions</button><button class="btn sm pri" id="sup">${ic("upload")}Upload subject</button></div>
+  <div class="btns" style="margin-top:4px"><button class="btn sm txt" id="scopy">Copy instructions</button><button class="btn sm txt" id="spaste" aria-expanded="${smPaste}">Paste JSON</button></div>
+  <input type="file" id="sfile" accept=".json,.txt,application/json,text/plain" hidden>
+  ${smPaste?`<form class="fld" id="spf"><textarea id="stext" placeholder="Paste Claude's JSON here" aria-label="Subject JSON" spellcheck="false"></textarea><button class="btn pri" type="submit">Load subject</button></form>`:""}</div>
+  ${canDel?`<div class="grp" style="margin-top:14px"><button id="sdel" class="del"><span class="gi">${ic("trash")}</span><span class="t">Remove “${esc(subjName())}”</span></button></div>`:""}`);
 }
 function pickSubject(id){closeSub();if(id!==sub)sync.switchTo(pid,id)}
 async function addSubject(text){
@@ -811,7 +1021,7 @@ async function addSubject(text){
 }
 function removeSubject(b){
   const r=subjects[sub];if(!r||sub===BASE)return;
-  if(!b.dataset.c){b.dataset.c=1;b.textContent=`Click again to remove “${r.name}” for everyone`;return}
+  if(!b.dataset.c){b.dataset.c=1;b.querySelector(".t").textContent=`Tap again to remove “${r.name}” for everyone`;return}
   subjects[sub]={id:r.id,name:r.name,json:"",by:r.by||"",at:Date.now(),del:1};sv("cp-subjects",subjects);sync.subject(r.id);
   sync.switchTo(pid,BASE).then(()=>{if(sm)drawSub(`Removed “${r.name}”.`)});
 }
@@ -829,9 +1039,15 @@ document.addEventListener("change",ev=>{
   if(f.size>3e6){drawSub("That file is too big for a subject file.",true);return}
   const rd=new FileReader();rd.onload=()=>addSubject(rd.result);rd.onerror=()=>drawSub("Couldn't read that file.",true);rd.readAsText(f);
 });
-document.addEventListener("submit",ev=>{const id=ev.target.id;if(id==="spf"){ev.preventDefault();addSubject($("stext").value);return}if(id==="padd"||id==="ppw"||id==="pset")ev.preventDefault();if(id==="padd")addProfile();if(id==="ppw")checkPass();if(id==="pset")savePassword(false)});
+document.addEventListener("submit",ev=>{const id=ev.target.id;if(id==="spf"){ev.preventDefault();addSubject($("stext").value);return}if(["padd","ppw","pset","pren"].includes(id))ev.preventDefault();if(id==="padd")addProfile();if(id==="pren")renameProfile();if(id==="ppw")checkPass();if(id==="pset")savePassword(false)});
 
-if(run&&run.id===tsel&&!run.done)tview="run";
-setTab(tab);
+/* ---------- start ---------- */
+// static icons, the tab bar and the glass
+TABS.forEach(t=>{$("tab"+t).innerHTML=`${ic(TAB[t][0])}<span>${TAB[t][1]}</span>${t==="log"?'<span class="bdg" hidden></span>':""}`});
+$("qic").innerHTML=ic("search");$("subc").innerHTML=ic("down");$("syncic").innerHTML=ic("sync");$("back").innerHTML=$("tback").innerHTML=ic("back");
+dockTo=UI.lens($("dock"),()=>$("tab"+tab),b=>{UI.tap();setTab(b.dataset.tab)});
+segTo=UI.lens($("seg"),()=>$("seg").querySelector(`[data-v="${view}"]`),b=>setView(b.dataset.v));
+if(!wide()){UI.bend($("dock"),{rim:22,pull:52,blur:3});["subj","syncb","who","back","tback"].forEach(i=>UI.bend($(i),{rim:14,pull:34,blur:2.5}))}
+setTab(tab);UI.enter(scr(tab));
 if(!isOpen(pid)||(ld("cp-profile",null)===null&&profiles.length>1))openProf();
 }

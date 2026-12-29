@@ -2,36 +2,58 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Comparative Politics Study</title>
-<meta name="claude:search" content="A dark grey study app with a stats dashboard that joins a mistakes log of comparative politics concepts with four practice tests. Take multiple-choice and true/false tests; every wrong answer is saved to the log with the right answer, and a mistakes drill quizzes what you still need to learn. Two-pane list and detail layout, like a notes app with a built-in quiz.">
+<meta name="claude:search" content="A study app that feels like an iPhone app: concept cards you flip and swipe, practice tests, notes of only what you don't know yet, and stats. A parliament of seats fills up as you master concepts and questions. Every wrong answer is saved with the right one, and a mistakes drill quizzes what you still need to learn.">
+<meta name="theme-color" content="#eef0f6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#06070c" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Study">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
-
 </head>
 <body>
-<header class="bar"><span class="dot"></span><h1 class="subjh"><button class="subj" id="subj" title="Switch subject or add a new one" aria-label="Switch subject or add a new one"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5M8 7h7"/></svg><span id="subjn">Comparative Politics</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button></h1><nav class="tabs" role="tablist"><button role="tab" data-tab="log" id="tablog">Mistakes Log</button><button role="tab" data-tab="tests" id="tabtests">Tests</button><button role="tab" data-tab="notes" id="tabnotes">Notes</button><button role="tab" data-tab="stats" id="tabstats">Stats</button></nav><small id="sum"></small><button class="syncb" id="syncb" data-s="off" title="Sync: save and load everything now" aria-label="Sync now"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 0 1-14 5.3M4 12a8 8 0 0 1 14-5.3"/><path d="M18 3v4h-4M6 21v-4h4"/></svg><span id="sync" class="sync" aria-live="polite"></span></button><button class="who" id="who" title="Switch profile" aria-label="Switch profile"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span id="whon"></span></button></header>
-<div class="tools" id="tools">
-<div class="seg" id="seg"></div>
-<label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="q" type="search" placeholder="Search" aria-label="Search the log" autocomplete="off"></label>
-<select id="sort" aria-label="Sort"><option value="new">Newest first</option><option value="az">A–Z</option><option value="wk">By lecture</option></select>
+<div class="amb" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="stage" id="stage">
+<main class="screen" id="s-home"><div class="scroll" id="home"></div></main>
+<main class="screen split" id="s-log" hidden>
+<div class="pane lp"><div class="scroll">
+<h1 class="lt">Cards</h1>
+<label class="search"><span id="qic"></span><input id="q" type="search" placeholder="Search cards" aria-label="Search cards" autocomplete="off"></label>
+<div class="seg" id="seg"><i class="lens" hidden></i><button data-v="learn">To learn <b></b></button><button data-v="known">Known <b></b></button><button data-v="tests">Missed <b></b></button></div>
+<div class="lrow"><button class="pill" id="flip"></button><span class="sel"><select id="lec" aria-label="Lecture"></select></span><span class="sel"><select id="sort" aria-label="Sort"><option value="new">Newest first</option><option value="az">A–Z</option><option value="wk">By lecture</option></select></span></div>
+<nav class="list" id="list" aria-label="Cards"></nav>
+</div></div>
+<div class="pane dp"><button class="glass rb back" id="back" aria-label="Back to all cards"></button><div class="scroll" id="detail"></div><div class="dbar" id="lbar"></div></div>
+</main>
+<main class="screen split" id="s-tests" hidden>
+<div class="pane lp"><div class="scroll"><h1 class="lt">Tests</h1><nav id="tlist" aria-label="Tests"></nav></div></div>
+<div class="pane dp"><button class="glass rb back" id="tback" aria-label="Back to all tests"></button><div class="scroll" id="tdetail"></div><div class="dbar" id="tbar"></div></div>
+</main>
+<main class="screen" id="s-notes" hidden><div class="scroll" id="napp"></div></main>
+<main class="screen" id="s-stats" hidden><div class="scroll" id="sapp"></div></main>
 </div>
-<div class="app" id="app">
-<nav class="list" id="list" aria-label="Concepts"></nav>
-<main class="detail" id="detail"></main>
-</div>
-<div class="app" id="tapp" hidden>
-<nav class="list" id="tlist" aria-label="Tests"></nav>
-<main class="detail" id="tdetail"></main>
-</div>
-<main class="sview" id="napp" hidden></main>
-<main class="sview" id="sapp" hidden></main>
+<div class="edge et" aria-hidden="true"></div><div class="edge eb" aria-hidden="true"></div>
+<aside class="chrome">
+<button class="subj glass" id="subj" title="Switch subject or add a new one"><span class="sube" id="sube"></span><span id="subjn">Comparative Politics</span><span id="subc"></span></button>
+<nav class="dock glass tabs" id="dock" role="tablist" aria-label="Sections"><i class="lens" hidden></i><button role="tab" data-tab="home" id="tabhome"></button><button role="tab" data-tab="log" id="tablog"></button><button role="tab" data-tab="tests" id="tabtests"></button><button role="tab" data-tab="notes" id="tabnotes"></button><button role="tab" data-tab="stats" id="tabstats"></button></nav>
+<div class="acct"><button class="syncb glass rb" id="syncb" data-s="off" title="Sync: save and load everything now" aria-label="Sync now"><span id="syncic"></span><span id="sync" class="sync" aria-live="polite"></span></button><button class="who glass rb" id="who" title="Profile and appearance"><span id="whoa"></span><span id="whon"></span></button></div>
+</aside>
+<div class="cover" id="cover" role="dialog" aria-modal="true" aria-label="Study session" hidden></div>
 <div class="ov" id="ov" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="mq" id="modal"></div></div>
+<div class="toast" id="toast" role="status" hidden></div>
+<label id="hap" aria-hidden="true"><input type="checkbox" switch tabindex="-1"></label>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="data/log.js"></script>
 <script src="data/tests.js"></script>
+<script src="ui.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -3,9 +3,11 @@
 Study app for a comparative politics course (Lectures 2–11). It's plain HTML/CSS/JS, with no framework and no build step needed to run it. Open `index.html` in a browser.
 
 ## Files
-- `index.html`: markup and the four tabs (Mistakes Log, Tests, Notes, Stats). Notes (`drawN()` in `app.js`) is built from the concepts not yet known + `missed` questions, by lecture; it prints (print CSS at the end of `styles.css`), downloads as Markdown and copies
-- `styles.css`: the IQRM “exam answer sheet” look (the skin block at the end overrides the older dark skin): red header band (#b3261e), white paper, pale sheet #f4f1ec, Schibsted Grotesk (Google Fonts link in `index.html`), light and dark mode via `light-dark()`. Red = accent/primary buttons and wrong answers, green #1f7a4d = right answers, gold = “Remember it” hooks.
-- `app.js`: all logic. It's wrapped in `{ }` and reads globals from the data files.
+- `index.html`: markup for the five screens (Today `#s-home`, Cards `#s-log`, Tests, Notes, Stats), the glass dock/sidebar (`aside.chrome`), the full-screen cover (`#cover`) and the sheet (`#ov`/`#modal`). `ui.js` loads before `app.js`.
+- `styles.css`: the 2.0 iOS-style look: colour tokens via `light-dark()` (forced with `data-theme`), liquid glass, spring easings, phone layout with a floating tab bar, sidebar + two panes from 900px, print styles at the end. Blue = accent, green = right, red = wrong/missed, gold = “Remember it”.
+- `ui.js`: global `UI`: springs, sheets, cover, push/pop pages, swipe and drag gestures, browser Back, the lens on the tab bar, real glass refraction (`UI.bend`, Chromium only; others get frosted glass), icons, lecture emblems (`PAL`/`ART`, by `week % 12`), the parliament chart, rings, confetti. It knows nothing about study data.
+- `app.js`: all study logic and the views. It's wrapped in `{ }` and reads globals from the data files and `UI`. Views: `drawH` Today, `draw`/`drawDetail` Cards, `openDeck` flashcards, `drawM` quiz, `drawT`/`openRun` tests, `drawN` Notes, `drawS` Stats, `drawP` profiles, `drawSub` subjects.
+- `icons/`, `manifest.webmanifest`: Home Screen icon
 - `data/log.js`: `WEEKS`, `LOG` (concepts), `QZ` (3 quiz questions per concept)
 - `data/tests.js`: `TESTS` (practice tests)
 - `SUBJECTS.md`: how extra subjects work (a JSON file uploaded in the app, made by Claude from the course materials with `SUBJECT_PROMPT` in `app.js`)
@@ -23,8 +25,8 @@ Study app for a comparative politics course (Lectures 2–11). It's plain HTML/C
 Comparative Politics is the built-in subject (id `cp`), and its data files stay as they are. Uploaded subjects are stored in `cp-subjects` (`{id: {id, name, json, by, at, del?}}`), and `cp-subject` holds the current one. `useSubject()` swaps that subject's `WEEKS`/`LOG`/`QZ`/`TESTS` in. Progress in an uploaded subject uses `cp-<profileId>~<subjectId>-…` keys (also for "main"); the cloud docs are `subj-<id>`, `progress-<pid>~<sid>` and `a-<pid>~<sid>-<day>-<dev>`. An uploaded subject's concepts show for every profile. To make a subject file here, follow `SUBJECT_PROMPT` and `SUBJECTS.md`.
 
 ## Saved data (localStorage, per browser): keep these keys
-`cp-mistakes-known` (known concept titles), `cp-missed` (missed question refs), `cp-scores` (test history), `cp-run` (test in progress), `cp-answers` (every answer, for Stats), `cp-tab`, `cp-tsel`, `cp-notes` (Notes filters, not synced).
-Profiles: `cp-profiles`, `cp-profile` (current). `LOG` is the student's own mistakes, so only the profile with `log:1` (the original "main" one by default) sees those concepts; other profiles start with an empty log and fill it only through "Missed in tests". That owner profile can't be deleted. Any profile can set its own password (SHA-256 hash in the profile's `pw` field); the owner profile falls back to `OWNER_PASS` in `app.js` until it sets one. A casual lock, not real security. `cp-unlocked` holds the id of the locked profile this device opened, until it switches away.
+`cp-mistakes-known` (known concept titles), `cp-missed` (missed question refs), `cp-scores` (test history), `cp-run` (test in progress), `cp-answers` (every answer, for Stats), `cp-tab`, `cp-tsel`, `cp-notes` (Notes filters, not synced), `cp-theme` (auto/light/dark, this device only), `cp-ui` (2 = has opened version 2.0).
+Profiles: `cp-profiles`, `cp-profile` (current). `LOG` is the student's own mistakes, so only the profile with `log:1` (the original "main" one by default) sees those concepts; other profiles start with an empty log and fill it only through *Missed* in Cards. That owner profile can't be deleted. Any profile can set its own password (SHA-256 hash in the profile's `pw` field); the owner profile falls back to `OWNER_PASS` in `app.js` until it sets one. A casual lock, not real security. `cp-unlocked` holds the id of the locked profile this device opened, until it switches away.
 Hosting: GitHub Pages serves the source files from `drejk-r/Study-app` at https://drejk-r.github.io/Study-app/ (push to `main` = live; the repo was renamed from Comparative-politics, and the old Pages URL is gone). Central storage: Firebase Firestore collection `cp` (config in `app.js`); its security rules are in `firestore.rules` (paste them in Firebase console → Firestore → Rules whenever a new document name is added); on claude.ai the artifact db is used instead. The "main" profile uses the keys above; other profiles use `cp-<profileId>-…` (e.g. `cp-p1a2b3-missed`). Sync bookkeeping: `cp-dev`, `cp-at`, `cp-reset`, `cp-synced`, `cp-profiles-at`.
 On claude.ai, progress also syncs to the artifact's db under `data/users/<id>/`: `profiles`, `progress` / `progress-<pid>`, and answer docs `a-<day>-<dev>` / `a-<pid>-<day>-<dev>`.
 
@@ -35,5 +37,5 @@ On claude.ai, progress also syncs to the artifact's db under `data/users/<id>/`:
 - Write the content in English, matching the course.
 
 ## Workflow
-1. Edit the source files and open `index.html` to check.
+1. Edit the source files and check at `index.html?offline` (never test on the live database; without `?offline` the page writes to it). Check phone and desktop widths, light and dark.
 2. `python3 build.py` → `dist/study-app.html` (a single self-contained file).

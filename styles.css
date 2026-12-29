@@ -53,6 +53,7 @@ body[data-tab=stats] .amb i:nth-child(1){transform:translate(48vw,30vh)}body[dat
 
 /* ---------- stage ---------- */
 .stage{position:fixed;inset:0;transform-origin:50% 40%}
+.boot .stage{opacity:0}
 .screen{position:absolute;inset:0;display:block}
 /* a hidden tab keeps its layout, so coming back to it is instant */
 @supports(content-visibility:hidden){.screen[hidden]{display:block!important;content-visibility:hidden;pointer-events:none}}
@@ -137,8 +138,8 @@ body.pushed .dock{transform:translateY(130px);opacity:0;pointer-events:none}
 .parlw{position:relative;max-width:440px;margin:0 auto;width:100%}
 .parl{display:block;width:100%;overflow:visible}
 .parl .on{fill:#fff}.parl .mid{fill:rgba(255,255,255,.27)}.parl .off{fill:#ffb27e}
-.enter .parl circle{transform-box:fill-box;transform-origin:center;animation:seat .6s calc(var(--i)*620ms + 60ms) var(--bounce) backwards}
-@keyframes seat{from{transform:scale(0);opacity:0}}
+.enter .parl g{transform-box:view-box;transform-origin:50% 94%;animation:seat .7s calc(var(--i)*520ms + 40ms) var(--bounce) backwards}
+@keyframes seat{from{transform:scale(.55);opacity:0}}
 .pnum{position:absolute;left:0;right:0;bottom:-6px;text-align:center;font:760 clamp(40px,13.500vw,56px)/1 var(--num);letter-spacing:-.04em;font-variant-numeric:tabular-nums}
 .leg{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 18px;font-size:15px;font-weight:600}
 .leg span{display:inline-flex;align-items:center;gap:7px}

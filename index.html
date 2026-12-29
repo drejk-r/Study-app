@@ -13,10 +13,12 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" type="image/png" href="icons/icon-192.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=2.0.1">
+<script>
+// Apple devices have their own font. Elsewhere Inter loads without holding up the page; window.fontsIn resolves when it is there
+window.fontsIn=/Mac|iPhone|iPad|iPod/.test(navigator.platform)?Promise.resolve():new Promise(ok=>{const l=document.createElement("link");l.rel="stylesheet";l.href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..800&display=swap";
+l.onerror=ok;l.onload=()=>Promise.all([400,700].map(w=>document.fonts.load(w+" 17px Inter"))).then(ok,ok);document.head.appendChild(l)});
+</script>
+<link rel="stylesheet" href="styles.css?v=2.0.2">
 </head>
 <body>
 <div class="amb" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -51,9 +53,9 @@
 <label id="hap" aria-hidden="true"><input type="checkbox" switch tabindex="-1"></label>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script defer src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="data/log.js?v=2.0.1"></script>
-<script src="data/tests.js?v=2.0.1"></script>
-<script src="ui.js?v=2.0.1"></script>
-<script src="app.js?v=2.0.1"></script>
+<script src="data/log.js?v=2.0.2"></script>
+<script src="data/tests.js?v=2.0.2"></script>
+<script src="ui.js?v=2.0.2"></script>
+<script src="app.js?v=2.0.2"></script>
 </body>
 </html>

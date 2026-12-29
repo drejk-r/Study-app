@@ -123,7 +123,7 @@ function parliament(groups){
   let left=n-k.reduce((a,b)=>a+b,0);const by=q.map((v,i)=>[v-Math.floor(v),i]).filter(([,i])=>groups[i][0]).sort((a,b)=>b[0]-a[0]);
   for(let i=0;left>0;i++,left--)k[by[i%by.length][1]]++;while(left<0){k[k.indexOf(Math.max(...k))]--;left++}
   const cls=[];k.forEach((c,i)=>{for(let j=0;j<c;j++)cls.push(groups[i][1])});
-  return`<svg class="parl" viewBox="0 0 200 104" role="img" aria-label="${groups.map(g=>g[0]+" "+g[2]).join(", ")}">${p.map((s,i)=>`<circle class="${cls[i]}" cx="${s.x.toFixed(1)}" cy="${s.y.toFixed(1)}" r="${size.toFixed(2)}" style="--i:${(s.a/Math.PI).toFixed(3)}"/>`).join("")}</svg>`;
+  return`<svg class="parl" viewBox="0 0 200 104" role="img" aria-label="${groups.map(g=>g[0]+" "+g[2]).join(", ")}">${Array.from({length:12},(_,k)=>`<g style="--i:${k/11}">${p.map((s,i)=>Math.min(11,Math.floor(s.a/Math.PI*12))===k?`<circle class="${cls[i]}" cx="${s.x.toFixed(1)}" cy="${s.y.toFixed(1)}" r="${size.toFixed(2)}"/>`:"").join("")}</g>`).join("")}</svg>`;   // twelve blocks fan out, not every seat on its own: far fewer animations at once
 }
 // progress ring; p is 0..1 or null
 function ring(p,size=52,w=6,inner="",cls=""){
@@ -150,6 +150,18 @@ function countUp(root){
 }
 // entrance animations only play while the root has .enter, so background redraws (sync) stay calm
 function enter(root){if(!root)return;root.classList.remove("enter");if(still())return;void root.offsetWidth;root.classList.add("enter");clearTimeout(root._e);root._e=setTimeout(()=>root.classList.remove("enter"),1700);countUp(root)}
+
+const entering=()=>document.body.classList.contains("boot")||!!document.querySelector(".screen.enter");
+// the first screen: keep it out of sight until fonts, glass and scripts are done, then let it enter on a free main thread
+function boot(s,ready){
+  const b=document.body;if(still()){enter(s);return}
+  b.classList.add("boot");let on=true;const go=()=>{if(!on)return;on=false;enter(s);b.classList.remove("boot")};
+  setTimeout(go,1400);   // never wait longer than this
+  Promise.race([ready,new Promise(r=>setTimeout(r,800))]).then(()=>{let calm=0,l=performance.now();
+    (function f(t){if(!on)return;calm=t-l<30?calm+1:0;l=t;calm>=3?go():requestAnimationFrame(f)})(l)});
+}
+// when the person last touched, scrolled or typed anything
+let touched=0;["pointerdown","touchmove","wheel","scroll","keydown"].forEach(e=>document.addEventListener(e,()=>{touched=performance.now()},{passive:true,capture:true}));
 
 /* ---------- liquid glass ---------- */
 // Chromium can bend what is behind an element (an SVG displacement map as backdrop-filter): real refraction at the rim.
@@ -276,5 +288,5 @@ WIDE.addEventListener("change",()=>{document.querySelectorAll(".split").forEach(
   document.addEventListener("touchend",end);document.addEventListener("touchcancel",end);
 })();
 
-return{still,wide:()=>WIDE.matches,clamp,anim,spring,tap,toast,ic,pal,emblem,hash,parliament,ring,confetti,countUp,enter,bend,lens,sheet,cover,push,pop,mark,slide};
+return{still,wide:()=>WIDE.matches,clamp,anim,spring,tap,toast,ic,pal,emblem,hash,parliament,ring,confetti,countUp,enter,boot,entering,idleFor:()=>performance.now()-touched,bend,lens,sheet,cover,push,pop,mark,slide};
 })();

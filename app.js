@@ -743,7 +743,7 @@ const sync=(()=>{
     await settle();
     if(s!==sub){useSubject(s);sv("cp-subject",sub);tsel="drill";sv("cp-tsel",tsel);if(mq)closeModal()}
     pid=id;sv("cp-profile",pid);loadState();othersKey="";eKey="";view="learn";cur=null;lf="";if(tview==="run"){tview="intro";UI.cover.hide()}if(dk){dk=null;UI.cover.hide()}
-    UI.pop(scr("log"),true);UI.pop(scr("tests"),true);redraw();UI.enter(scr(tab));
+    UI.pop(scr("log"),true);UI.pop(scr("tests"),true);drawTab();sumLine();UI.enter(scr(tab));
     if(!isOpen(pid))openProf();
     if(!col)return;
     try{st("Syncing…");const s=await col.doc(pdoc()).get();reconcile(s.exists?s.data()||{}:null);if(last)onSnap(last);await flush()}catch(e){st("Not synced, will retry")}
@@ -752,7 +752,9 @@ const sync=(()=>{
   // run is stored as a JSON string (Firestore rejects arrays inside arrays, which true/false questions contain)
   const runOf=v=>{if(typeof v==="string"){try{v=JSON.parse(v)}catch(e){v=null}}return v&&typeof v==="object"&&Array.isArray(v.its)?v:null};
   const sortA=()=>{alog=alog.filter(fresh).map((a,i)=>[a,i]).sort((x,y)=>(x[0].t||0)-(y[0].t||0)||x[1]-y[1]).map(x=>x[0])};
+  let wait=null;
   function redraw(){ // new data from elsewhere: refresh what is on screen without replaying entrances
+    if(UI.entering()&&tview!=="run"&&["home","notes","stats"].includes(tab)){clearTimeout(wait);wait=setTimeout(redraw,120);return}   // let the entrance finish first
     if(tview==="run"){if(run&&run.id===tsel){if($("rs"))drawRun(0)}else closeRun()}else drawTab();
     if(tab!=="tests"||tview==="run")sumLine();
   }
@@ -787,7 +789,7 @@ const sync=(()=>{
     }
     others=others.filter(a=>a&&typeof a==="object"&&fresh(a));
     const k=JSON.stringify(others);
-    if(k!==othersKey){othersKey=k;alog=[...alog.filter(own),...others];sortA();sv(K("cp-answers"),alog);if(!mq&&(tab==="stats"||tab==="home"))drawTab()}
+    if(k!==othersKey){othersKey=k;alog=[...alog.filter(own),...others];sortA();sv(K("cp-answers"),alog);if(!mq&&(tab==="stats"||tab==="home"))redraw()}
     // first answer from the server: send up subjects added on this device while offline
     if(!s.metadata.fromCache&&!subSeen){subSeen=true;for(const id in subjects){const r=subjects[id];if(!remote.has(id)||(last.docs.find(d=>d.id==="subj-"+id)?.data()?.at||0)<(+r.at||0))spend.add(id)}if(spend.size)later()}
     if(!s.metadata.fromCache&&!live){live=true;if(!busy&&!pend&&!days.size)st("✓ Synced")}
@@ -1054,10 +1056,13 @@ $("qic").innerHTML=ic("search");$("subc").innerHTML=ic("down");$("syncic").inner
 dockTo=UI.lens($("dock"),()=>$("tab"+tab),b=>{UI.tap();setTab(b.dataset.tab)});
 segTo=UI.lens($("seg"),()=>$("seg").querySelector(`[data-v="${view}"]`),b=>setView(b.dataset.v));
 if(!wide()){UI.bend($("dock"),{rim:22,pull:52,blur:3});["subj","syncb","who","back","tback"].forEach(i=>UI.bend($(i),{rim:14,pull:34,blur:2.5}))}
-setTab(tab);UI.enter(scr(tab));scr(tab)._new=false;
+setTab(tab);scr(tab)._new=false;
+UI.boot(scr(tab),Promise.all([window.fontsIn,document.readyState==="loading"&&new Promise(r=>addEventListener("DOMContentLoaded",r))]));
 matchMedia("(min-width: 900px)").addEventListener("change",()=>{if(tview!=="run")drawTab()});
-// prepare the other tabs while nothing is happening, one at a time
-(()=>{const q=TABS.filter(t=>t!==tab),later=f=>window.requestIdleCallback?requestIdleCallback(f,{timeout:4000}):setTimeout(f,250);
-  const f=()=>{const t=q.shift();if(!t)return;if(t!==tab&&!scr(t)._new)({home:drawH,log:drawList,tests:drawT,notes:drawN,stats:drawS})[t](),void scr(t).querySelector(".scroll").firstElementChild.offsetHeight;later(f)};setTimeout(()=>later(f),1800)})();
+// prepare the other tabs one at a time, only while nothing moves and nobody is touching the screen
+(()=>{const q=TABS.filter(t=>t!==tab),f=()=>{
+    if(!q.length)return;if(document.hidden||UI.entering()||UI.idleFor()<900||gm||sm||pm||mq||dk||tview==="run"){setTimeout(f,500);return}
+    const t=q.shift();if(t!==tab&&!scr(t)._new){({home:drawH,log:drawList,tests:drawT,notes:drawN,stats:drawS})[t]();void scr(t).querySelector(".scroll").firstElementChild.offsetHeight}
+    setTimeout(f,200)};setTimeout(f,2200)})();
 if(!isOpen(pid)||(ld("cp-profile",null)===null&&profiles.length>1))openProf();
 }

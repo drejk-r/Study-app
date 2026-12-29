@@ -38,4 +38,5 @@ On claude.ai, progress also syncs to the artifact's db under `data/users/<id>/`:
 
 ## Workflow
 1. Edit the source files and check at `index.html?offline` (never test on the live database; without `?offline` the page writes to it). Check phone and desktop widths, light and dark.
-2. `python3 build.py` → `dist/study-app.html` (a single self-contained file).
+2. Before a push to `main`, raise the `?v=` marks in `index.html`, so browsers don't mix cached old files with new ones.
+3. `python3 build.py` → `dist/study-app.html` (a single self-contained file).

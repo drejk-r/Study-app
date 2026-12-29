@@ -1,8 +1,9 @@
 """Inline styles.css, data/*.js, ui.js and app.js into dist/study-app.html (one self-contained file)."""
-import base64
+import base64, re
 from pathlib import Path
 root = Path(__file__).parent
 html = (root / "index.html").read_text(encoding="utf-8")
+html = re.sub(r'\?v=[\w.]+"', '"', html)  # the version marks only keep browsers from mixing old and new files
 css = (root / "styles.css").read_text(encoding="utf-8")
 html = html.replace('<link rel="stylesheet" href="styles.css">', f"<style>\n{css}</style>")
 for src in ["data/log.js", "data/tests.js", "ui.js", "app.js"]:

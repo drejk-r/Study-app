@@ -142,9 +142,11 @@ function confetti(){
 }
 // numbers marked data-n count up while their screen is entering
 function countUp(root){
-  if(still())return;
-  root.querySelectorAll("[data-n]").forEach(e=>{const to=+e.dataset.n,suf=e.dataset.s||"";if(!to)return;const t0=performance.now(),D=900;
-    (function f(t){const p=clamp((t-t0)/D,0,1),v=Math.round(to*(1-Math.pow(1-p,4)));if(!e.isConnected)return;e.textContent=v+suf;if(p<1)requestAnimationFrame(f)})(t0)});
+  if(still())return;const es=[...root.querySelectorAll("[data-n]")].filter(e=>+e.dataset.n);if(!es.length)return;
+  const t0=performance.now(),D=800;let lt=-99;
+  // one loop for all of them, about 25 steps a second: every changed number costs a layout
+  (function f(t){const p=clamp((t-t0)/D,0,1);if(p<1&&t-lt<38){requestAnimationFrame(f);return}lt=t;
+    es.forEach(e=>{e.textContent=Math.round(e.dataset.n*(1-Math.pow(1-p,4)))+(e.dataset.s||"")});if(p<1)requestAnimationFrame(f)})(t0);
 }
 // entrance animations only play while the root has .enter, so background redraws (sync) stay calm
 function enter(root){if(!root)return;root.classList.remove("enter");if(still())return;void root.offsetWidth;root.classList.add("enter");clearTimeout(root._e);root._e=setTimeout(()=>root.classList.remove("enter"),1700);countUp(root)}
@@ -152,7 +154,7 @@ function enter(root){if(!root)return;root.classList.remove("enter");if(still())r
 /* ---------- liquid glass ---------- */
 // Chromium can bend what is behind an element (an SVG displacement map as backdrop-filter): real refraction at the rim.
 // Safari and Firefox get the frosted version from styles.css.
-const BEND=/Chrome\/\d/.test(navigator.userAgent)&&!matchMedia("(prefers-reduced-transparency: reduce)").matches;
+const BEND=/Chrome\/\d/.test(navigator.userAgent)&&(navigator.hardwareConcurrency||8)>4&&(navigator.deviceMemory||8)>=4&&!matchMedia("(prefers-reduced-transparency: reduce)").matches;
 let gid=0,defs=null;const lenses={};   // size -> filter id, so equal buttons share one
 function bend(el,{rim=16,pull=34,blur=2.5}={}){
   if(!BEND||!el||!window.ResizeObserver)return;
@@ -163,12 +165,12 @@ function bend(el,{rim=16,pull=34,blur=2.5}={}){
     const r=Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius)||0,w/2,h/2),b=Math.min(rim,h/2,w/2);
     const key=[last,r,rim,pull,blur].join();let id=lenses[key];const use=()=>{el.style.backdropFilter=`url(#${id}) saturate(1.7)`;el.classList.add("bent")};
     if(id){use();return}id=lenses[key]="lg"+(++gid);
-    const c=document.createElement("canvas");c.width=w;c.height=h;const x=c.getContext("2d"),im=x.createImageData(w,h),D=im.data;
-    for(let j=0;j<h;j++)for(let i=0;i<w;i++){
-      const px=i+.5-w/2,py=j+.5-h/2,qx=Math.abs(px)-(w/2-r),qy=Math.abs(py)-(h/2-r);
+    const c=document.createElement("canvas");const W=Math.ceil(w/2),H=Math.ceil(h/2);c.width=W;c.height=H;const x=c.getContext("2d"),im=x.createImageData(W,H),D=im.data;   // half size: the map is smooth, and this is 4x less work
+    for(let j=0;j<H;j++)for(let i=0;i<W;i++){
+      const px=(i+.5)*w/W-w/2,py=(j+.5)*h/H-h/2,qx=Math.abs(px)-(w/2-r),qy=Math.abs(py)-(h/2-r);
       const ox=Math.max(qx,0),oy=Math.max(qy,0),l=Math.hypot(ox,oy),d=r-l-Math.min(Math.max(qx,qy),0);  // distance to the rim
       let nx=0,ny=0;if(l>0){nx=ox/l;ny=oy/l}else if(qx>qy)nx=1;else ny=1;
-      const t=clamp(d/b,0,1),m=Math.pow(1-t,2.2),k=(j*w+i)*4;
+      const t=clamp(d/b,0,1),m=Math.pow(1-t,2.2),k=(j*W+i)*4;
       D[k]=128-127*nx*Math.sign(px)*m;D[k+1]=128-127*ny*Math.sign(py)*m;D[k+2]=128;D[k+3]=255;
     }
     x.putImageData(im,0,0);
@@ -187,7 +189,7 @@ document.addEventListener("touchstart",()=>{},{passive:true});   // lets :active
 function lens(box,sel,pick){
   const l=box.querySelector(".lens");let cur=null,sp=null,drag=null,swallow=false;
   const rect=b=>({x:b.offsetLeft,y:b.offsetTop,w:b.offsetWidth,h:b.offsetHeight});
-  const put=(r,st=0,vert=false)=>{cur=r;l.style.width=r.w+"px";l.style.height=r.h+"px";const a=1+st,b=1-st*.45;l.style.transform=`translate(${r.x}px,${r.y}px) scale(${vert?b:a},${vert?a:b})`};
+  const put=(r,st=0,vert=false)=>{if(!cur||cur.w!==r.w||cur.h!==r.h){l.style.width=r.w+"px";l.style.height=r.h+"px"}cur=r;const a=1+st,b=1-st*.45;l.style.transform=`translate(${r.x}px,${r.y}px) scale(${vert?b:a},${vert?a:b})`};
   function move(animate=true){
     const b=sel();if(!b||!b.offsetWidth)return;const to=rect(b);l.hidden=false;
     if(sp)sp.stop();
@@ -225,10 +227,9 @@ addEventListener("popstate",e=>{
 
 /* ---------- sheet ---------- */
 const sheet={on:false,locked:false,dismiss(){},p:0,sp:null,
-  put(p){sheet.p=p;const m=$("modal"),o=$("ov");o.style.setProperty("--o",clamp(p,0,1));
+  put(p){sheet.p=p;const m=$("modal");$("scrim").style.opacity=clamp(p,0,1);   // own layers only: nothing here may touch the page behind
     if(WIDE.matches){m.style.transform=`translateY(${(1-p)*26}px) scale(${.9+.1*p})`;m.style.opacity=clamp(p*1.4,0,1)}
-    else{m.style.opacity="";m.style.transform=`translateY(${(1-p)*(m.offsetHeight+40)}px)`}
-    document.documentElement.style.setProperty("--under",clamp(p,0,1))},
+    else{m.style.opacity="";m.style.transform=`translateY(calc(${(1-p)*100}% + ${(1-p)*40}px))`}},
   go(to,v=0,done){if(sheet.sp)sheet.sp.stop();sheet.sp=spring({from:sheet.p,to,v,k:to?330:420,c:to?31:44,eps:.002,set:sheet.put,done})},
   show(html,locked=false){const o=$("ov");sheet.locked=locked;o.classList.toggle("lock",locked);
     if(sheet.on){sheet.set(html);return}

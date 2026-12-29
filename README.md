@@ -53,6 +53,7 @@ GitHub Pages serves the site, and every push to `main` goes live. Profiles, prog
 Passwords are a casual lock to keep friends out of each other's profiles, not real security.
 
 ## Versions
+- **v2.0.1:** much smoother: opening and closing windows, switching tabs and starting the app
 - **v2.0:** complete redesign: liquid glass, animations and gestures everywhere (swipe back, drag sheets down, slide along the tab bar), new Today screen, flashcards, full-screen tests, a graphic emblem for every lecture, new phone and computer layouts, light/dark/auto switch, Home Screen icon. All progress carries over
 - **v1.2:** new Notes tab (only what you still need to learn, by lecture; print, download or copy), IQRM subject file, wider cards and bigger text on big screens, README disclaimer; fixes: uploaded subjects and their progress now sync between devices, the Sync button says why it can't sync, new address after the repo rename
 - **v1.1:** more subjects (made by Claude from your materials), instructions file for Claude, new exam answer-sheet look with light and dark mode

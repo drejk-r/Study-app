@@ -155,12 +155,17 @@ const TABS=["home","log","tests","notes","stats"],TAB={home:["home","Today"],log
 if(ld("cp-ui",1)!==2){sv("cp-ui",2);sv("cp-tab","home")}   // first start of 2.0 opens on Today
 let tab=ld("cp-tab","home"),dockTo=()=>{};
 const scr=t=>$("s-"+t),scroller=t=>scr(t).querySelector(".scroll");
+// set a part's HTML only when it changed, so showing a tab again or syncing costs nothing; _new = the screen has something not seen yet
+const put=(el,h)=>{if(el._h===h&&el.firstChild)return false;el._h=h;el.innerHTML=h;const s=el.closest(".screen");if(s)s._new=true;return true};
+// the same for a detail page; dir = slide it in from that side
+const page=(el,h,dir)=>{if(!dir&&el._h===h&&el.firstChild)return;el._h=h;el.innerHTML=`<div class="pg${dir?" turn":""}" style="--dir:${dir||1}">${h}</div>`;el.scrollTop=0};
+const detailOn=t=>wide()||scr(t).classList.contains("open");   // on phones the detail page is drawn when it opens
 const drawTab=()=>tab==="home"?drawH():tab==="log"?draw():tab==="tests"?drawT():tab==="notes"?drawN():drawS();
 function setTab(t){
-  if(!TABS.includes(t))t="home";const from=tab,same=from===t&&!scr(t).hidden;tab=t;sv("cp-tab",t);
+  if(!TABS.includes(t))t="home";const from=tab,same=from===t&&!scr(t).hidden;if(!same)scr(from)._new=false;tab=t;sv("cp-tab",t);
   document.body.dataset.tab=t;TABS.forEach(x=>{$("tab"+x).setAttribute("aria-selected",t===x);scr(x).hidden=x!==t});
   drawTab();dockTo(true);UI.mark();document.body.classList.toggle("scrolled",scroller(t).scrollTop>12);
-  if(!same){UI.enter(scr(t));const d=Math.sign(TABS.indexOf(t)-TABS.indexOf(from));if(d)UI.anim(scr(t),[{transform:`translateX(${d*34}px)`,opacity:0},{transform:"none",opacity:1}],{duration:460})}
+  if(!same){if(scr(t)._new)UI.enter(scr(t));scr(t)._new=false;const d=Math.sign(TABS.indexOf(t)-TABS.indexOf(from));if(d)UI.anim(scr(t),[{transform:`translateX(${d*34}px)`,opacity:0},{transform:"none",opacity:1}],{duration:460})}
 }
 const toLearn=()=>L().filter(e=>!known.includes(e[1]));
 const avatar=(name,id)=>{const c=UI.pal(UI.hash(id||name)%12);return`<span class="av" style="background:linear-gradient(150deg,${c[0]},${c[3]})">${esc([...String(name).trim()][0]||"?").toUpperCase()}</span>`};
@@ -183,7 +188,7 @@ function drawH(){
   const week=[];for(let i=6;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);const k=ymd(d);week.push({n:alog.filter(a=>a.d===k).length,l:d.toLocaleDateString("en-GB",{weekday:"short"}).slice(0,2),now:!i})}
   const mx=Math.max(1,...week.map(x=>x.n)),st=streakN(),wt=week.reduce((a,x)=>a+x.n,0);
   const deckN=tl||mis,c3=(tl?toLearn().map(e=>e[0]):missed.map(r=>getQ(r)?.w)).slice(-3);while(c3.length<3)c3.push(Object.keys(WEEKS)[c3.length]||c3.length);
-  $("home").innerHTML=`<div class="wrap"><header><p class="date">${new Date().toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long"})}</p><h1 class="lt" style="margin:0">Today</h1></header>
+  if(put($("home"),`<div class="wrap"><header><p class="date">${new Date().toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long"})}</p><h1 class="lt" style="margin:0">Today</h1></header>
   <section class="hero rise"><div class="parlw">${UI.parliament([[got,"on","mastered"],[rest,"mid","still open"],[mis,"off","missed"]])}<div class="pnum" data-n="${pct(got,tot)}" data-s="%">${pct(got,tot)}%</div></div>
   <div><div class="leg"><span><i></i>${got} mastered</span><span><i class="mid"></i>${rest} open</span>${mis?`<span><i class="off"></i>${mis} missed</span>`:""}</div>${cta?`<button class="gbtn glass" id="h${cta[0]}" style="margin-top:${wide()?0:18}px"><i>${ic(cta[1])}</i><span><b>${cta[2]}</b><small>${cta[3]}</small></span></button>`:""}</div></section>
   <section><h2 class="st">Lectures</h2><div class="car hs">${M.map((x,i)=>`<button class="tile press rise" style="--i:${i+2}" data-lw="${x.w}">${UI.emblem(x.w)}<span class="tl glass"><small>Lecture ${x.w}</small><b>${WEEKS[x.w]}</b><span class="pb" style="display:block"><i style="width:${pct(x.got,x.tot)}%;--i:${i}"></i></span></span></button>`).join("")}</div></section>
@@ -191,8 +196,7 @@ function drawH(){
   <button class="card press w2 rise" style="--i:4" data-go="stats"><div class="hd"><span>${wt?`${wt} answer${wt===1?"":"s"} this week`:"No answers this week yet"}</span>${st?`<span class="streak">${ic("flame")}${st} day${st===1?"":"s"}</span>`:""}</div><div class="week">${week.map((x,i)=>`<div class="${x.n?"":"z"}${x.now?" now":""}" title="${x.n} answers"><i style="height:${x.n?Math.max(14,x.n/mx*100):8}%;--i:${i}"></i>${x.l}</div>`).join("")}</div></button>
   <button class="card bc press rise" style="--i:5" id="hdeck" ${deckN?"":"disabled"}><span class="art"><span class="fan">${c3.map(w=>UI.emblem(+w)).join("")}</span></span><b>Flashcards</b><span class="muted">${tl?`${tl} to flip through`:mis?`${mis} missed questions`:"Nothing left to learn"}</span></button>
   <button class="card bc press rise" style="--i:6" data-go="notes"><span class="art"><span class="sheetart"><i></i><i></i><i></i></span></span><b>Notes</b><span class="muted">Only what you don't know yet</span></button>
-  </section></div>`;
-  $("home").querySelectorAll(".gbtn").forEach(b=>UI.bend(b,{rim:18,pull:46,blur:2}));
+  </section></div>`))$("home").querySelectorAll(".gbtn").forEach(b=>UI.bend(b,{rim:18,pull:46,blur:2}));
 }
 // one lecture at a glance
 let gm=null;   // which small sheet is open: {kind:"lec",w} | {kind:"map"}
@@ -228,32 +232,32 @@ function drawList(swap){
   const nk=L().filter(e=>known.includes(e[1])).length,cnt={learn:L().length-nk,known:nk,tests:missed.length};
   $("seg").querySelectorAll("button").forEach(b=>{b.setAttribute("aria-pressed",view===b.dataset.v);b.lastElementChild.textContent=cnt[b.dataset.v]});segTo(true);
   const ws=Object.keys(WEEKS).map(Number);if(lf!==""&&!ws.includes(+lf))lf="";
-  $("lec").innerHTML=`<option value="">All lectures</option>`+ws.map(w=>`<option value="${w}" ${lf!==""&&w===+lf?"selected":""}>${w} · ${WEEKS[w]}</option>`).join("");
+  put($("lec"),`<option value="">All lectures</option>`+ws.map(w=>`<option value="${w}" ${lf!==""&&w===+lf?"selected":""}>${w} · ${WEEKS[w]}</option>`).join(""));
   const es=items();if(cur===null||!es.some(x=>x.id===cur))cur=es.length?es[0].id:null;
-  $("flip").innerHTML=ic("flip")+"Flip through";$("flip").disabled=!es.length;
+  put($("flip"),ic("flip")+"Flip through");$("flip").disabled=!es.length;
   const l=$("list");l.classList.remove("swap");
-  l.innerHTML=es.map((x,i)=>{const w=x.e?x.e[0]:x.q.w;return`<button class="item" style="--i:${i}" data-i="${x.id}" aria-current="${x.id===cur}">${UI.emblem(w)}<span><b class="${x.e?"":"clip"}">${x.e?x.e[1]:x.q.t}</b><small>${x.e?lecName(w):`Lecture ${w} · ${esc(x.q.src)}`}</small></span>${ic("next")}</button>`}).join("")
-    ||`<p class="empty">${$("q").value?"No matches.":lf!==""?`Nothing here from lecture ${lf}.`:view==="known"?"Nothing marked as known yet. Pass a card's 3-question quiz and it moves here.":view==="tests"?"No missed questions. Wrong answers from Tests land here with the right answer.":L().length?"Everything is marked as known. Well done.":"This profile starts empty. Take a test, and the questions you miss show up under Missed."}</p>`;
-  if(swap){void l.offsetWidth;l.classList.add("swap")}
+  const ch=put(l,es.map((x,i)=>{const w=x.e?x.e[0]:x.q.w;return`<button class="item" style="--i:${i}" data-i="${x.id}">${UI.emblem(w)}<span><b class="${x.e?"":"clip"}">${x.e?x.e[1]:x.q.t}</b><small>${x.e?lecName(w):`Lecture ${w} · ${esc(x.q.src)}`}</small></span>${ic("next")}</button>`}).join("")
+    ||`<p class="empty">${$("q").value?"No matches.":lf!==""?`Nothing here from lecture ${lf}.`:view==="known"?"Nothing marked as known yet. Pass a card's 3-question quiz and it moves here.":view==="tests"?"No missed questions. Wrong answers from Tests land here with the right answer.":L().length?"Everything is marked as known. Well done.":"This profile starts empty. Take a test, and the questions you miss show up under Missed."}</p>`);
+  l.querySelectorAll(".item").forEach(b=>b.setAttribute("aria-current",b.dataset.i===String(cur)));
+  if(swap&&ch){void l.offsetWidth;l.classList.add("swap")}
 }
 const conceptHTML=e=>`<section class="sec"><h3>${ic("quote")}Definition</h3><p>${e[4]}</p></section>${e[5]?`<section class="sec"><h3>${ic("book")}Example</h3><p>${e[5]}</p></section>`:""}${e[6]?`<section class="sec hook"><h3>${ic("bulb")}Remember it</h3><p>${e[6]}</p></section>`:""}`;
 const stList=q=>`<ul class="stl">${q.s.map(s=>`<li><span class="tf ${s[1]?"ist":"isf"}">${s[1]?"True":"False"}</span><span>${s[0]}${s[1]||!s[2]?"":`<small>${s[2]}</small>`}</span></li>`).join("")}</ul>`;
 const band=(w,sub)=>`<div class="dh" style="background:${UI.pal(w)[0]}">${UI.emblem(w)}<p><small>${sub}</small>${WEEKS[w]||""}</p></div>`;
-function drawDetail(dir){
-  const d=$("detail"),bar=$("lbar");
-  if(cur===null){d.innerHTML=`<div class="pg"><p class="empty">${view==="known"?"Cards you mark as known appear here, and you can bring them back any time.":view==="tests"?"Every question you get wrong in a test is saved here. Answer it right later and it leaves the list.":"Nothing to show."}</p></div>`;bar.innerHTML="";return}
+function drawDetail(dir,force){
+  const d=$("detail"),bar=$("lbar");if(!force&&!detailOn("log"))return;
+  if(cur===null){page(d,`<p class="empty">${view==="known"?"Cards you mark as known appear here, and you can bring them back any time.":view==="tests"?"Every question you get wrong in a test is saved here. Answer it right later and it leaves the list.":"Nothing to show."}</p>`);put(bar,"");return}
   const es=items(),pos=es.findIndex(x=>x.id===cur),x=es[pos];let body,main;
   if(x.q){const q=x.q;body=band(q.w,`Lecture ${q.w} · ${esc(q.src)}`)+`<h2 class="dt q">${q.t}</h2>`+(q.k==="mc"?`<section class="sec good"><h3>${ic("check")}Correct answer</h3><p>${q.o[0]}</p></section>${q.ex?`<section class="sec"><h3>${ic("quote")}Why</h3><p>${q.ex}</p></section>`:""}`:`<section class="sec"><h3>${ic("tests")}Statements</h3>${stList(q)}</section>`);
     main=`<button class="cta glass" id="retry">${ic("retry")}Retry it</button>`}
   else{const e=x.e,k=known.includes(e[1]);body=band(e[0],`Lecture ${e[0]}`)+`<h2 class="dt">${e[1]}</h2>`+conceptHTML(e);
     main=`<button class="cta glass${k?" alt":""}" id="kn">${k?ic("retry")+"Bring back":ic("check")+"I know this"}</button>`}
-  d.innerHTML=`<div class="pg${dir?" turn":""}" style="--dir:${dir||1}">${body}</div>`;d.scrollTop=0;
+  page(d,body,dir);
   // keep the bar's buttons in place between cards, so presses can finish their animation
-  bar.innerHTML=`<button class="glass rb" id="prev" aria-label="Previous" ${pos<=0?"disabled":""}>${ic("back")}</button>${main}<button class="glass rb" id="next" aria-label="Next" ${pos>=es.length-1?"disabled":""}>${ic("next")}</button>`;
-  bendBar(bar);
+  if(put(bar,`<button class="glass rb" id="prev" aria-label="Previous" ${pos<=0?"disabled":""}>${ic("back")}</button>${main}<button class="glass rb" id="next" aria-label="Next" ${pos>=es.length-1?"disabled":""}>${ic("next")}</button>`))bendBar(bar);
 }
 const bendBar=b=>b.querySelectorAll(".glass").forEach(x=>UI.bend(x,{rim:15,pull:36,blur:3}));
-function select(id,dir){cur=id;document.querySelectorAll("#list .item").forEach(b=>{const on=b.dataset.i===String(id);b.setAttribute("aria-current",on);if(on&&dir)b.scrollIntoView({block:"nearest",behavior:UI.still()?"auto":"smooth"})});drawDetail(dir)}
+function select(id,dir){cur=id;document.querySelectorAll("#list .item").forEach(b=>{const on=b.dataset.i===String(id);b.setAttribute("aria-current",on);if(on&&dir)b.scrollIntoView({block:"nearest",behavior:UI.still()?"auto":"smooth"})});drawDetail(dir,true)}
 function toggle(c){
   const es=items(),p=es.findIndex(x=>x.e&&x.e[1]===c),here=p>=0&&es[p].id===cur,nx=es[p+1]||es[p-1],was=known.includes(c);
   known=was?known.filter(x=>x!==c):[...known,c];saveAll();if(here)cur=nx?nx.id:null;
@@ -366,19 +370,19 @@ const DART='<svg class="dart" viewBox="0 0 100 100" aria-hidden="true"><circle c
 function drawT(dir){
   sumLine();
   const nL=drillL().length,n0=drillN();
-  $("tlist").innerHTML=`<button class="drill press" data-t="drill">${DART}<span><b>Mistakes drill</b><small>${n0?`${missed.length} missed question${missed.length===1?"":"s"} and ${nL} concept${nL===1?"":"s"} to learn`:"Nothing to drill yet. Take a test first."}</small><i class="chip glass" style="font-style:normal">${ic(isLive("drill")?"play":"bolt")}${isLive("drill")?"Continue":n0?`${n0} questions`:"Empty"}</i></span></button>
-  <h2 class="st">Practice tests</h2><div class="list">${TESTS.map((t,i)=>{const l=lastScore(t.id);return`<button class="item" style="--i:${i+1}" data-t="${t.id}" aria-current="${tsel===t.id}">${scoreRing(t.id)}<span><b>${esc(t.title)}</b><small>${isLive(t.id)?`In progress, ${run.its.filter(answered).length} of ${run.its.length}`:l?`Last ${l.s}/${l.n} · ${l.d}`:`${t.Q.length} questions · not taken yet`}</small></span>${ic("next")}</button>`}).join("")}</div>`;
+  put($("tlist"),`<button class="drill press" data-t="drill">${DART}<span><b>Mistakes drill</b><small>${n0?`${missed.length} missed question${missed.length===1?"":"s"} and ${nL} concept${nL===1?"":"s"} to learn`:"Nothing to drill yet. Take a test first."}</small><i class="chip glass" style="font-style:normal">${ic(isLive("drill")?"play":"bolt")}${isLive("drill")?"Continue":n0?`${n0} questions`:"Empty"}</i></span></button>
+  <h2 class="st">Practice tests</h2><div class="list">${TESTS.map((t,i)=>{const l=lastScore(t.id);return`<button class="item" style="--i:${i+1}" data-t="${t.id}">${scoreRing(t.id)}<span><b>${esc(t.title)}</b><small>${isLive(t.id)?`In progress, ${run.its.filter(answered).length} of ${run.its.length}`:l?`Last ${l.s}/${l.n} · ${l.d}`:`${t.Q.length} questions · not taken yet`}</small></span>${ic("next")}</button>`}).join("")}</div>`);
+  $("tlist").querySelectorAll(".item").forEach(b=>b.setAttribute("aria-current",b.dataset.t===tsel));
+  if(!dir&&!detailOn("tests"))return;
   const T=tinfo(tsel),h=hist(tsel),n=tsel==="drill"?n0:T.Q.length,best=h.length?Math.max(...h.map(x=>x.s/x.n)):null,mine=isLive(tsel),other=run&&!run.done&&!mine;
   const w=tsel==="drill"?null:UI.hash(T.id+sub)%12;
-  $("tdetail").innerHTML=`<div class="pg${dir?" turn":""}">${w===null?`<div class="dh" style="background:#d8472b"><span class="emb">${DART.replace('class="dart"',"")}</span><p><small>${n} questions</small>From your mistakes</p></div>`:`<div class="dh" style="background:${UI.pal(w)[0]}">${UI.emblem(w)}<p><small>${n} questions</small>${T.type==="tf"?"True or false":"Multiple choice"}</p></div>`}
+  page($("tdetail"),`${w===null?`<div class="dh" style="background:#d8472b"><span class="emb">${DART.replace('class="dart"',"")}</span><p><small>${n} questions</small>From your mistakes</p></div>`:`<div class="dh" style="background:${UI.pal(w)[0]}">${UI.emblem(w)}<p><small>${n} questions</small>${T.type==="tf"?"True or false":"Multiple choice"}</p></div>`}
   <h2 class="dt">${esc(T.title)}</h2><p class="lead">${esc(T.sub)}.</p>
   <div class="facts"><div><b>${n}</b><small>questions</small></div><div><b>${best===null?"–":Math.round(best*100)+"%"}</b><small>best score</small></div><div><b>${h.length}</b><small>time${h.length===1?"":"s"} taken</small></div></div>
   ${h.length?`<section class="sec"><h3>${ic("stats")}Your scores</h3><div class="hbars">${h.slice(-6).map((x,i)=>`<div title="${x.old?"Before the app":x.d}"><span>${x.s}/${x.n}</span><i style="height:${Math.max(5,x.s/x.n*70)}%;--i:${i}"></i><small>${x.d.slice(8)}.${+x.d.slice(5,7)}.</small></div>`).join("")}</div></section>`:""}
   <section class="sec hook"><h3>${ic("bulb")}Wrong answers are saved</h3><p>Every question you miss goes to <b>Cards → Missed</b> with the right answer. Get it right later, in any test or with Retry, and it leaves the list.</p></section>
-  ${other?`<p class="muted" style="padding:4px 6px">Starting replaces your unfinished “${esc(run.title)}”.</p>`:""}</div>`;
-  $("tdetail").scrollTop=0;
-  $("tbar").innerHTML=mine?`<button class="cta alt glass" id="tstart">Start over</button><button class="cta glass" id="tresume">${ic("play")}Continue ${run.its.filter(answered).length}/${run.its.length}</button>`:`<button class="cta glass" id="tstart" ${n?"":"disabled"}>${n?ic("play")+"Start":"Nothing to drill yet"}</button>`;
-  bendBar($("tbar"));
+  ${other?`<p class="muted" style="padding:4px 6px">Starting replaces your unfinished “${esc(run.title)}”.</p>`:""}`,dir);
+  if(put($("tbar"),mine?`<button class="cta alt glass" id="tstart">Start over</button><button class="cta glass" id="tresume">${ic("play")}Continue ${run.its.filter(answered).length}/${run.its.length}</button>`:`<button class="cta glass" id="tstart" ${n?"":"disabled"}>${n?ic("play")+"Start":"Nothing to drill yet"}</button>`))bendBar($("tbar"));
 }
 function pickTest(id){tsel=id;sv("cp-tsel",id);drawT(1);UI.push(scr("tests"))}
 function startRun(id){
@@ -496,7 +500,7 @@ function drawS(){
   const top=Object.entries(cnt).filter(([r])=>getQ(r)).sort((a,b)=>b[1]-a[1]).slice(0,6);
   const cc={};alog.filter(a=>!a.ok&&a.c).forEach(a=>cc[a.c]=(cc[a.c]||0)+1);
   const topc=Object.entries(cc).sort((a,b)=>b[1]-a[1]).slice(0,6);
-  $("sapp").innerHTML=`<div class="wrap"><h1 class="lt" style="margin:0">Stats</h1><div class="tiles">${tiles}</div>
+  put($("sapp"),`<div class="wrap"><h1 class="lt" style="margin:0">Stats</h1><div class="tiles">${tiles}</div>
   ${n?"":`<p class="muted">Every answer in a test, the drill, a retry or a card quiz counts from now on.</p>`}
   <section class="box card rise" style="--i:4"><h3>Last 14 days</h3><div class="cols">${dd.map((x,i)=>`<div title="${x.lab}: ${x.n} answers, ${x.k} right"><i style="height:${x.n?Math.max(6,x.n/mx*100):0}%;--i:${i}"></i></div>`).join("")}</div><div class="cx">${dd.map(x=>`<span>${x.lab}</span>`).join("")}</div><p class="muted">${dd.reduce((a,x)=>a+x.n,0)} answers, ${dd[13].n} of them today.</p></section>
   ${isOwner(pid)?othersBox():""}
@@ -505,7 +509,7 @@ function drawS(){
   <section class="box card"><h3>Test scores</h3>${th}</section>
   <section class="box card"><h3>Most missed</h3>${top.length||topc.length?`<ul class="ql">${top.map(([r,c])=>`<li><span>${getQ(r).t}</span><span>${c}×</span></li>`).join("")}${topc.map(([c,k])=>`<li><span>Card quiz: ${esc(c)}</span><span>${k}×</span></li>`).join("")}</ul>`:`<p class="muted">Nothing missed yet.</p>`}</section></div>
   ${sub!==BASE||imported()||!L().length?"":`<section class="box card"><h3>Earlier results</h3><p class="muted">Took the tests before this app existed? Add those scores to your history: Diagnostic 15/30, Weeks 2–5 test 20/24 and round 2 16/24 (6 Dec).</p><div class="btns" style="margin-top:14px"><button class="btn sm" id="simport">Add my earlier scores</button></div></section>`}
-  <div class="btns"><button class="btn sm txt del" id="sreset">${ic("trash")}Reset stats</button></div></div>`;
+  <div class="btns"><button class="btn sm txt del" id="sreset">${ic("trash")}Reset stats</button></div></div>`);
 }
 
 /* ---------- Notes: only what you don't know yet ----------
@@ -532,9 +536,9 @@ function drawN(){
   const body=D.gs.map(g=>`<section class="nl"><h3>${UI.emblem(g.w)}<span>${lecName(g.w)}</span></h3>${g.cs.map(con).join("")}${g.qs.map(que).join("")}</section>`).join("");
   const empty=!D.cs.length&&!D.qs.length?(L().length?"Nothing left to note: every card is marked as known and no question is missed. Well done.":"Nothing to note yet. Take a test: every question you get wrong shows up here with the right answer.")
     :"Nothing selected. Tick cards or missed questions above.";
-  $("napp").innerHTML=`<div class="wrap" style="max-width:860px;gap:20px"><h1 class="lt" style="margin:0">Notes</h1>${tools}<article class="card nsheet rise"><p class="date">${esc(subjName())} · ${today()}</p><h2>What I still need to learn</h2>
+  if(!put($("napp"),`<div class="wrap" style="max-width:860px;gap:20px"><h1 class="lt" style="margin:0">Notes</h1>${tools}<article class="card nsheet rise"><p class="date">${esc(subjName())} · ${today()}</p><h2>What I still need to learn</h2>
   <p class="muted">${D.gs.length?`${D.nc} card${D.nc===1?"":"s"} and ${D.nq} missed question${D.nq===1?"":"s"}${D.w!==null?`, lecture ${D.w} only`:""}. `:""}Mark a card as known or answer a question right, and it leaves these notes.</p>
-  ${body||`<p class="empty">${empty}</p>`}</article></div>`;
+  ${body||`<p class="empty">${empty}</p>`}</article></div>`))$("nmsg").textContent="";
 }
 function notesText(){
   const D=notesData(),o=[`# What I still need to learn: ${txt(subjName())}`,`${today()} · ${D.nc} concepts · ${D.nq} missed questions`];
@@ -663,7 +667,7 @@ document.addEventListener("click",ev=>{
     case"tfin":finishRun();break;
     case"tagain":startRun(run.id);break;
     case"simport":Object.entries(PAST).forEach(([id,h])=>{scores[id]=[...h,...(scores[id]||[])]});saveAll();drawS();UI.toast("Earlier scores added");break;
-    case"sreset":if(btn.dataset.c){alog.forEach(a=>{if((a.v||dev)===dev)sync.ans(a.d)});alog=[];scores={};resetAt=Date.now();saveAll();drawS();UI.toast("Stats erased","trash")}else{btn.dataset.c=1;btn.lastChild.textContent="Tap again to erase all stats. Cards and missed questions stay."}break;
+    case"sreset":if(btn.dataset.c){alog.forEach(a=>{if((a.v||dev)===dev)sync.ans(a.d)});alog=[];scores={};resetAt=Date.now();saveAll();drawS();UI.toast("Stats erased","trash")}else{$("sapp")._h=null;btn.dataset.c=1;btn.lastChild.textContent="Tap again to erase all stats. Cards and missed questions stay."}break;
     case"tgolog":closeRun();view="tests";lf="";cur=null;$("q").value="";setTab("log");break;
     case"nprint":window.print();break;
     case"ndl":downloadNotes();break;
@@ -818,7 +822,7 @@ const sync=(()=>{
   }
   // the Sync button: (re)connect, then compare with the cloud and save everything of this profile
   async function syncNow(){
-    if(!col){if(!starting)starting=start().finally(()=>{starting=null});await starting;if(!col)return}
+    if(!col){await kick();if(!col)return}
     try{
       st("Syncing…");
       const ps=await col.doc("profiles").get(),rp=ps.exists?ps.data()||{}:null;
@@ -844,7 +848,9 @@ const sync=(()=>{
       return{name:p.name,n:ans.length,ok,known:(prog.known||[]).length,missed:(prog.missed||[]).filter(r=>getQ(r)).length,tests,lastT,lastDay:daysA[daysA.length-1]||""};
     });
   }
-  start();
+  // the database library loads after the app itself, so a slow connection never holds up the first screen
+  const kick=()=>starting||(starting=start().finally(()=>{starting=null}));
+  if(document.readyState==="loading")addEventListener("DOMContentLoaded",kick);else kick();
   // forget a deleted profile's saved progress in the cloud (its answer docs are left; nothing reads them)
   async function wipe(id){if(!col)return;for(const s of[BASE,...Object.keys(subjects)]){try{await col.doc(pdocOf(id,s)).delete()}catch(e){}}}
   return{push(){pend=true;later()},ans(d){days.add(d);later()},profiles(){ppend=true;later()},subject(id){spend.add(id);later()},switchTo,wipe,syncNow,everyone,on:()=>!!col,central:()=>central};
@@ -1048,6 +1054,10 @@ $("qic").innerHTML=ic("search");$("subc").innerHTML=ic("down");$("syncic").inner
 dockTo=UI.lens($("dock"),()=>$("tab"+tab),b=>{UI.tap();setTab(b.dataset.tab)});
 segTo=UI.lens($("seg"),()=>$("seg").querySelector(`[data-v="${view}"]`),b=>setView(b.dataset.v));
 if(!wide()){UI.bend($("dock"),{rim:22,pull:52,blur:3});["subj","syncb","who","back","tback"].forEach(i=>UI.bend($(i),{rim:14,pull:34,blur:2.5}))}
-setTab(tab);UI.enter(scr(tab));
+setTab(tab);UI.enter(scr(tab));scr(tab)._new=false;
+matchMedia("(min-width: 900px)").addEventListener("change",()=>{if(tview!=="run")drawTab()});
+// prepare the other tabs while nothing is happening, one at a time
+(()=>{const q=TABS.filter(t=>t!==tab),later=f=>window.requestIdleCallback?requestIdleCallback(f,{timeout:4000}):setTimeout(f,250);
+  const f=()=>{const t=q.shift();if(!t)return;if(t!==tab&&!scr(t)._new)({home:drawH,log:drawList,tests:drawT,notes:drawN,stats:drawS})[t](),void scr(t).querySelector(".scroll").firstElementChild.offsetHeight;later(f)};setTimeout(()=>later(f),1800)})();
 if(!isOpen(pid)||(ld("cp-profile",null)===null&&profiles.length>1))openProf();
 }
